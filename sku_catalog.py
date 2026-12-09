@@ -23,6 +23,7 @@ CATALOG_PATH = Path(__file__).resolve().parent / "assets" / "catalog" / "sku_cat
 SCHEMA_VERSION = 1
 # tui_core.parse_pro_stack_scan accepts at most 30 rows.
 MAX_SCAN_PRODUCTS = 30
+MAX_REFERENCE_PRODUCTS = 100
 MARKER_RE = re.compile(r"^[a-z0-9._-]{1,16}$")
 LEGACY_QUERY_PLANS = ("auto", "20x", "5x")
 
@@ -42,6 +43,12 @@ class SkuCatalog:
     legacy_queries: Mapping[str, tuple[str, ...]]
     ultra_product_markers: tuple[str, ...]
     pro_15_month_product: str
+    reference_products: Mapping[str, str] = MappingProxyType({})
+
+    @property
+    def new_pro_trial_products(self) -> tuple[str, ...]:
+        """Return newly added $0-trial SKUs promoted onto the Pro scan/checkout list."""
+        return tuple(p for p in self.pro_trial_products if p in self.reference_products)
 
 def _section(data: dict, key: str) -> dict:
     value = data.get(key)
@@ -65,6 +72,32 @@ def _sku_list(value: object, where: str, limit: int) -> tuple[str, ...]:
     return items
 
 
+def _label(value: object, where: str) -> str:
+    if not isinstance(value, str):
+        raise CatalogError(f"{where}: label must be a string")
+    text = " ".join(value.split()).strip()
+    if not 1 <= len(text) <= 120 or "@" in text or any(ord(c) < 32 for c in text):
+        raise CatalogError(f"{where}: invalid label")
+    return text
+
+
+def _reference_products(data: dict) -> Mapping[str, str]:
+    section = data.get("reference_catalog")
+    if section is None:
+        return MappingProxyType({})
+    if not isinstance(section, dict):
+        raise CatalogError("'reference_catalog' must be an object")
+    raw = section.get("products")
+    if not isinstance(raw, dict) or len(raw) > MAX_REFERENCE_PRODUCTS:
+        raise CatalogError(
+            f"reference_catalog.products: must be an object with at most {MAX_REFERENCE_PRODUCTS} entries"
+        )
+    return MappingProxyType({
+        _sku(sku, "reference_catalog.products"): _label(label, f"reference_catalog.products.{sku}")
+        for sku, label in raw.items()
+    })
+
+
 def parse_catalog(data: object) -> SkuCatalog:
     """Validate decoded JSON and return an immutable catalog."""
     if not isinstance(data, dict):
@@ -80,6 +113,7 @@ def parse_catalog(data: object) -> SkuCatalog:
     ultra = _section(data, "ultra_monthly")
     legacy = _section(data, "legacy_queries")
     display = _section(data, "display")
+    reference_products = _reference_products(data)
 
     plan_a_skus = tuple(_sku(plan_a.get(key), f"plan_a.{key}") for key in ("base", "gmail_addon", "ultra"))
     if len(set(plan_a_skus)) != 3:
@@ -116,6 +150,7 @@ def parse_catalog(data: object) -> SkuCatalog:
         }),
         ultra_product_markers=tuple(markers),
         pro_15_month_product=warning_product,
+        reference_products=reference_products,
     )
 
 
@@ -139,6 +174,8 @@ def display_plan_name(product: str) -> str:
     for label, sku in CATALOG.ultra_monthly_products.items():
         if product == sku:
             return f"Google AI Ultra · {label}"
+    if product in CATALOG.reference_products:
+        return CATALOG.reference_products[product]
     if product in CATALOG.pro_trial_products:
         return "Google AI Pro"
     if product == CATALOG.plan_a_base:

@@ -224,6 +224,78 @@ class CatalogValidationTests(unittest.TestCase):
             with self.assertRaises(CatalogError):
                 load_catalog(broken)
 
+    def test_reference_catalog_covers_storage_and_variant_skus_read_only(self):
+        from sku_catalog import display_plan_name
+        import pro_trial_stack
+        import pro_trials
+        import ultra_checkout
+        import ultra_upgrade
+
+        read_only_only = (
+            "g1.100gb",
+            "g1.200gb",
+            "g1.2tb",
+            "g1.5tb",
+            "g1.10tb",
+            "g1.100gb.annual",
+            "g1.200gb.annual",
+            "g1.2tb.annual",
+            "g1.helium",
+            "g1.ai.plus",
+            "g1.2tb.ai",
+            "g1.ai.ultra",
+            "g1.30tb.v2",
+            "g1.play.ai.ultra",
+        )
+        promoted_pro_trials = (
+            "g1.play.helium",
+            "g1.2tb.subs_variant",
+            "g1.2tb.6months_eft",
+            "g1.2tb.3months_eft",
+            "g1.2tb.1month_eft",
+            "g1.200gb.3months_eft",
+            "g1.200gb.1month_eft",
+            "g1.100gb.3months_eft",
+            "g1.100gb.1month_eft",
+            "g1.30gb.1month_eft",
+        )
+        self.assertEqual(len(CATALOG.pro_trial_products), 29)
+        self.assertEqual(CATALOG.new_pro_trial_products, promoted_pro_trials)
+        for sku in read_only_only:
+            with self.subTest(sku=sku):
+                self.assertIn(sku, CATALOG.reference_products)
+                label = display_plan_name(sku)
+                self.assertEqual(label, CATALOG.reference_products[sku])
+                self.assertFalse(label.startswith("Unknown Google One plan"))
+                # Must stay read-only and never leak into checkout lists.
+                self.assertNotIn(sku, CATALOG.pro_trial_products)
+                self.assertNotIn(sku, ultra_checkout.TRIAL_PRODUCTS)
+                self.assertNotIn(sku, ultra_upgrade._ULTRA_SKUS)
+
+        for sku in promoted_pro_trials:
+            with self.subTest(promoted=sku):
+                self.assertIn(sku, CATALOG.pro_trial_products)
+                self.assertIn(sku, pro_trials.PRO_PRODUCTS)
+                self.assertIn(sku, pro_trial_stack.PRO_PRODUCTS)
+                self.assertIn(sku, CATALOG.reference_products)
+                label = display_plan_name(sku)
+                self.assertEqual(label, CATALOG.reference_products[sku])
+                self.assertNotEqual(label, "Google AI Pro")
+                # Promoted onto the Pro tab first without altering Ultra bundles.
+                self.assertNotIn(sku, ultra_checkout.TRIAL_PRODUCTS)
+                self.assertNotIn(sku, ultra_upgrade._ULTRA_SKUS)
+
+        data = raw_catalog()
+        data.pop("reference_catalog", None)
+        self.assertEqual(dict(parse_catalog(data).reference_products), {})
+
+        self.assertRejected(lambda d: d.__setitem__("reference_catalog", "invalid"))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__("products", {"bad.sku": "Bad"}))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__("products", {"g1.100gb": "bad@example.com"}))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__("products", {"g1.100gb": ""}))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__(
+            "products", {f"g1.extra{i}": f"Plan {i}" for i in range(sku_catalog.MAX_REFERENCE_PRODUCTS + 1)}))
+
 
 if __name__ == "__main__":
     unittest.main()

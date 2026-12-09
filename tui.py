@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+from collections import Counter
 import io
 import json
 import os
@@ -33,22 +34,27 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Link, RichLog, Select, SelectionList, Static
 
 from offer_discovery import parse_step1, offer_details
-from sku_catalog import adaptive_plan_labels, display_plan_name
+from sku_catalog import CATALOG, adaptive_plan_labels, display_plan_name
 from tui_core import STAGES, Outcome, UpdateStatus, check_toolkit_update, toolkit_build, \
     command_for_step, mask_email, account_picker_options, redact_diagnostic, \
     needs_setup, outcome_for_stage, read_fresh_report, cli_issue_outcome, \
     readable_issue_line, report_summary, safe_launch_diagnostic, validate_step, \
     offer_list_state, pro_scan_is_partial, parse_pro_stack_scan, filter_pro_offer_review, PRO_15_MONTH_PRODUCT, \
-    PRO_STACK_SCAN_MARKER, PRO_STACK_LAUNCHED_MARKER, PRO_STACK_CHANGED_MARKER, PRO_STACK_NOT_OPENED_MARKER
+    PRO_STACK_SCAN_MARKER, PRO_STACK_LAUNCHED_MARKER, PRO_STACK_CHANGED_MARKER, PRO_STACK_NOT_OPENED_MARKER, \
+    enrich_pro_trials_with_history, pro_default_selection_indices, pro_duplicate_skus, \
+    pro_offer_approval_specs, pro_select_all_indices
 from device_diagnostics import (
-    ConnectionDiagnosis, ConnectionStatus, inspect_connection, locate_adb, open_google_one_listing, poll_connection,
+    ANDROID_16_SDK, FRIDA_REQUIRED, ConnectionDiagnosis, ConnectionStatus,
+    EnvironmentSnapshot, HostEnvironment, collect_environment_snapshot,
+    inspect_connection, locate_adb, open_google_one_listing, poll_connection,
+    read_host_environment,
 )
 from ultra_upgrade import (
     CHARGE_FULL_PRICE, REPLACEMENT_MODES, UPGRADE_AFTER_LAUNCH, UPGRADE_CHANGED,
     UPGRADE_LAUNCHED, UPGRADE_SCAN, parse_upgrade_scan, replacement_mode_label,
     upgrade_approval_digest, upgrade_review_text,
 )
-from stage_history import latest_history, read_history, record_history
+from stage_history import clear_pro_history, latest_history, read_history, read_pro_history, record_history, record_pro_history
 from ui_components import (
     COMPONENT_CSS, AlertBanner, AppButton, FooterKeyButton, GuideCard,
     PanelCard, SegmentedTabs, StatusBadge, StatusCard, TabButton,
@@ -56,6 +62,102 @@ from ui_components import (
 from ultra_checkout import parse_scan, approval_digest, review_text, LAUNCHED, CHANGED, ULTRA, ULTRA_LABELS, AFTER_LAUNCH
 
 STEP_TITLES = ("Environment", "Available offers", "30 GB + Gmail Add-on", "Add Ultra", "Remove 30 GB")
+
+_SELECT_BADGES = {
+    "all": (" ALL ", "bold #e2e8f0 on #1e334a"),
+    "new": (" NEW ", "bold #04131c on #38bdf8"),
+    "new_dim": (" NEW ", "#64748b on #121c27"),
+    "pro": (" PRO ", "bold #34d399 on #0f2520"),
+    "pro_dim": (" PRO ", "#64748b on #121c27"),
+    "15m": (" 15M ", "bold #fbbf24 on #221a0f"),
+    "cus": (" CUS ", "bold #7dd3fc on #162638"),
+}
+
+
+def _badged_option(kind: str, text: str, suffix: tuple[str, str] | None = None,
+                   *, text_style: str = "") -> Text:
+    badge, style = _SELECT_BADGES[kind]
+    body: object = (f"  {text}", text_style) if text_style else f"  {text}"
+    parts: list[object] = [(badge, style), body]
+    if suffix is not None:
+        parts.append(suffix)
+    return Text.assemble(*parts)
+
+
+def _format_host_env_text(host: HostEnvironment) -> Text:
+    frida_part = (
+        (f"Frida {host.frida_version} ✓", "#34d399") if host.frida_ok
+        else (f"Frida {host.frida_version} (need {FRIDA_REQUIRED})", "#fbbf24") if host.frida_version
+        else ("Frida missing ✗", "#f87171")
+    )
+    adb_part = (
+        (f"{host.adb_source} ✓", "#34d399") if host.adb_ready
+        else ("ADB missing ✗", "#f87171")
+    )
+    return Text.assemble(
+        ("Host     ", "bold #7dd3fc"),
+        f"{host.os_name} · Python {host.python_version} · ",
+        frida_part,
+        " · ",
+        adb_part,
+    )
+
+
+def _format_device_env_text(snapshot: EnvironmentSnapshot | None,
+                            poll_result: ConnectionStatus | None = None) -> Text:
+    if snapshot is not None and snapshot.status == "connected" and snapshot.device is not None:
+        dev = snapshot.device
+        parts: list[object] = [("Device   ", "bold #7dd3fc")]
+        name = dev.emulator_hint or dev.model or dev.serial or "Android"
+        if dev.model and dev.emulator_hint and dev.model.casefold() != dev.emulator_hint.casefold():
+            name = f"{dev.emulator_hint} ({dev.model})"
+        parts.append(name)
+        if dev.serial and f"({dev.serial})" not in name:
+            parts.extend([" · ", (dev.serial, "#8fa8c2")])
+        if dev.android_version:
+            sdk = f" (SDK {dev.sdk_version})" if dev.sdk_version else ""
+            android_style = "#f87171" if dev.sdk_version.isdigit() and int(dev.sdk_version) >= ANDROID_16_SDK else ""
+            parts.append(" · ")
+            parts.append((f"Android {dev.android_version}{sdk}", android_style))
+        if dev.abi:
+            parts.append(f" · {dev.abi}")
+        root_label, root_style = {
+            "root": ("Root ✓", "#34d399"),
+            "su": ("su ✓", "#34d399"),
+            "non-root": ("No root ✗", "#fbbf24"),
+        }.get(dev.root_status, ("Root ?", "#8fa8c2"))
+        parts.extend([" · ", (root_label, root_style)])
+        if dev.frida_running is True:
+            parts.extend([" · ", ("frida-server ✓", "#34d399")])
+        elif dev.frida_running is False:
+            parts.extend([" · ", ("frida-server stopped", "#fbbf24")])
+        play_part = (f"Play v{dev.play_version.split('.')[0]} ✓", "#34d399") if dev.play_version else ("Play ✗", "#f87171")
+        one_part = ("Google One ✓", "#34d399") if dev.google_one_version else ("Google One ✗", "#fbbf24")
+        parts.extend([" · ", play_part, " · ", one_part])
+        return Text.assemble(*parts)
+    state = poll_result.state if poll_result is not None else (snapshot.status if snapshot is not None else "")
+    devices = poll_result.devices if poll_result is not None else ()
+    if state == "connected" and len(devices) > 1 or state == "ambiguous":
+        count = len(devices) if len(devices) > 1 else (snapshot.device_count if snapshot else 2)
+        return Text.assemble(
+            ("Device   ", "bold #7dd3fc"),
+            (f"Multiple ADB devices ({count} online) · Disconnect extra or select one explicitly", "#fbbf24"),
+        )
+    if state == "connected" and len(devices) == 1:
+        return Text.assemble(
+            ("Device   ", "bold #7dd3fc"),
+            (f"Connected ({devices[0]})", "#34d399"),
+            (" · Press Diagnose Android for full specs", "#8fa8c2"),
+        )
+    if state == "missing_adb":
+        return Text.assemble(
+            ("Device   ", "bold #7dd3fc"),
+            ("ADB missing · Enable MuMu ADB or install Platform-Tools", "#f87171"),
+        )
+    return Text.assemble(
+        ("Device   ", "bold #7dd3fc"),
+        ("Not connected · Start MuMu or enable ADB debugging (auto-checks every 5s)", "#8fa8c2"),
+    )
 
 
 def kill_process_tree(child) -> None:
@@ -216,6 +318,9 @@ class ProOfferReview(ModalScreen[list[str] | None]):
     #pro_review_bulk .ep-btn:hover, #pro_review_bulk .ep-btn:focus {
         background: #1e354d; color: #ffffff; text-style: bold;
     }
+    #pro_review_bulk .ep-btn:disabled {
+        border: none; background: #0e1621; color: #546e87; text-style: none;
+    }
     #pro_review_custom {
         height: 8; min-height: 4; border: round #25384f; background: #0c131d; margin-bottom: 1;
     }
@@ -238,10 +343,17 @@ class ProOfferReview(ModalScreen[list[str] | None]):
     #pro_review_cancel { margin-right: 1; }
     """
 
-    def __init__(self, trials: list[dict], *, partial: bool = False) -> None:
+    def __init__(self, trials: list[dict], *, partial: bool = False,
+                 repo: Path | None = None, account: str = "") -> None:
         super().__init__()
         self.trials = trials
         self.partial = partial
+        self._repo = repo
+        self._account = account
+        self._new_skus = frozenset(CATALOG.new_pro_trial_products)
+        self._multi_offer_skus = frozenset(
+            sku for sku, count in Counter(item["product"] for item in trials).items() if count > 1
+        )
         labels = adaptive_plan_labels([
             (display_plan_name(item["product"]), item["label"], item["product"],
              item.get("base_plan_id", ""), item.get("offer", ""))
@@ -250,13 +362,50 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         # Filtering returns the original rows, so labels remain stable across modes.
         self._plan_labels = dict(zip(map(id, trials), labels))
 
-    def _choice_label(self, item: dict) -> str:
-        suffix = " · Active in Play" if item.get("active") else ""
-        return f"{self._plan_labels[id(item)]} · {item['label']}{suffix}"
+    @staticmethod
+    def _offer_tag(item: dict) -> str:
+        offer = str(item.get("offer") or "").strip()
+        if not offer or offer in {"(base)", "null"}:
+            return ""
+        return offer
+
+    @staticmethod
+    def _is_dimmed(item: dict) -> bool:
+        return bool(item.get("active") or item.get("tried_at"))
+
+    def _display_plan_label(self, item: dict) -> str:
+        label = self._plan_labels[id(item)]
+        sku = item["product"]
+        if sku in self._new_skus and sku not in label:
+            label = f"{label} · {sku}"
+        offer = self._offer_tag(item)
+        if sku in self._multi_offer_skus and offer:
+            return f"{label} · [{offer}]"
+        return label
+
+    def _choice_label(self, item: dict) -> Text:
+        dimmed = self._is_dimmed(item)
+        is_new = item["product"] in self._new_skus
+        kind = ("new_dim" if dimmed else "new") if is_new else ("pro_dim" if dimmed else "pro")
+        text = self._display_plan_label(item)
+        offer = self._offer_tag(item)
+        if offer and offer not in {"trial", "freetrial", "o"} and f"[{offer}]" not in text:
+            text = f"{text} · [{offer}]"
+        suffix: tuple[str, str] | None = None
+        if item.get("active"):
+            suffix = (" · Active in Play", "#fbbf24")
+        elif item.get("tried_at"):
+            tried_at = str(item["tried_at"])
+            short_date = tried_at[5:10] if len(tried_at) >= 10 else tried_at
+            suffix = (f" · Tried {short_date}", "#94a3b8")
+        return _badged_option(
+            kind, f"{text} · {item['label']}", suffix,
+            text_style="#64748b" if dimmed else "",
+        )
 
     def _offer_table(self, rows: list[dict]) -> Text:
         if not rows:
-            return Text("No offers selected.", style="#ffb3b3")
+            return Text("Select at least 1 offer to continue. No offers selected.", style="bold #f87171")
         app_width = self.app.size.width if self.is_mounted and self.app.size.width else 96
         card_width = min(96, max(54, int(app_width * 0.98)))
         avail = max(48, card_width - 6)
@@ -269,18 +418,20 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         table.add_column("Plan", style="#f1f6fb", overflow="fold")
         table.add_column("Note", no_wrap=True)
         for idx, item in enumerate(rows, 1):
+            dimmed = self._is_dimmed(item)
             if item.get("active"):
                 note = Text("Active", style="bold #fbbf24")
+            elif item.get("tried_at"):
+                note = Text("15m · Tried" if item["product"] == PRO_15_MONTH_PRODUCT else "Tried", style="#94a3b8")
             elif item["product"] == PRO_15_MONTH_PRODUCT:
                 note = Text("15m warn", style="bold #fbbf24")
+            elif item["product"] in self._new_skus:
+                note = Text("New · $0", style="bold #38bdf8")
             else:
                 note = Text("$0 trial", style="bold #34d399")
-            cells: list[object] = [
-                str(idx),
-                str(item.get("label") or "unknown"),
-                self._plan_labels[id(item)],
-            ]
-            cells.append(note)
+            period_text: object = Text(str(item.get("label") or "unknown"), style="#64748b" if dimmed else "#e6f1fa")
+            plan_text: object = Text(self._display_plan_label(item), style="#64748b" if dimmed else "#f1f6fb")
+            cells: list[object] = [str(idx), period_text, plan_text, note]
             table.add_row(*cells)
         buf = io.StringIO()
         console = Console(
@@ -291,19 +442,30 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         return Text.from_ansi(buf.getvalue().rstrip("\r\n"))
 
     def compose(self) -> ComposeResult:
+        all_rows = filter_pro_offer_review(self.trials, "all")
+        new_rows = filter_pro_offer_review(self.trials, "new")
+        tried_any = any(item.get("tried_at") for item in self.trials)
+        default_selected = set(pro_default_selection_indices(self.trials))
+        default_label = "Untried Offers (Default)" if tried_any else "All Offers (Default)"
+        mode_options: list[tuple[object, str]] = [
+            (_badged_option("all", default_label), "all"),
+            (_badged_option("15m", "Exclude 15-Month Offer"), "exclude15"),
+        ]
+        if 0 < len(new_rows) <= len(all_rows):
+            mode_options.append((_badged_option("new", f"Only New SKUs ({len(new_rows)})"), "new"))
+        mode_options.append((_badged_option("cus", "Custom Selection"), "custom"))
+        initial_mode = "all" if all_rows else "custom"
         with Vertical(id="pro_review_card", classes="ep-modal-card"):
-            yield AlertBanner("Offer Selection", tone="info", classes="section")
-            yield Select([("All Offers (Default)", "all"),
-                          ("Exclude 15-Month Offer", "exclude15"),
-                          ("Custom Selection", "custom")],
-                         value="all", allow_blank=False, id="pro_review_mode")
+            yield AlertBanner("Offer Selection", tone="info", classes="section", markup=False)
+            yield Select(mode_options, value=initial_mode, allow_blank=False, id="pro_review_mode")
             yield AlertBanner("", tone="warn", id="pro_review_warning")
             yield Static("", id="pro_review_count", markup=False)
             with VerticalScroll(id="pro_review_scroll"):
                 with Horizontal(id="pro_review_bulk"):
+                    yield AppButton("Reset tried", tone="neutral", compact_inline=True, id="pro_review_reset_history")
                     yield AppButton("Select all", tone="neutral", compact_inline=True, id="pro_review_select_all")
-                    yield AppButton("Clear", tone="neutral", compact_inline=True, id="pro_review_clear")
-                yield SelectionList(*[(self._choice_label(item), i, not bool(item.get("active")))
+                    yield AppButton("Clear all", tone="neutral", compact_inline=True, id="pro_review_clear")
+                yield SelectionList(*[(self._choice_label(item), i, i in default_selected)
                                       for i, item in enumerate(self.trials)],
                                     id="pro_review_custom")
                 yield Static("", id="pro_review_rows", markup=False)
@@ -329,12 +491,32 @@ class ProOfferReview(ModalScreen[list[str] | None]):
 
     @on(Button.Pressed, "#pro_review_select_all")
     def select_all_pressed(self) -> None:
-        self.query_one("#pro_review_custom", SelectionList).select_all()
+        choices = self.query_one("#pro_review_custom", SelectionList)
+        target = pro_select_all_indices(self.trials, choices.selected)
+        if len(target) == len(self.trials):
+            choices.select_all()
+        else:
+            choices.deselect_all()
+            for idx in target:
+                choices.select(idx)
         self._refresh_review()
 
     @on(Button.Pressed, "#pro_review_clear")
-    def clear_pressed(self) -> None:
+    def clear_all_pressed(self) -> None:
         self.query_one("#pro_review_custom", SelectionList).deselect_all()
+        self._refresh_review()
+
+    @on(Button.Pressed, "#pro_review_reset_history")
+    def reset_history_pressed(self) -> None:
+        if self._repo is not None and self._account:
+            clear_pro_history(self._repo, self._account)
+        for item in self.trials:
+            item.pop("tried_at", None)
+            item.pop("tried_runs", None)
+        choices = self.query_one("#pro_review_custom", SelectionList)
+        if hasattr(choices, "replace_option_prompt_at_index"):
+            for i, item in enumerate(self.trials):
+                choices.replace_option_prompt_at_index(i, self._choice_label(item))
         self._refresh_review()
 
     def _refresh_review(self) -> None:
@@ -343,24 +525,66 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         is_custom = mode == "custom"
         choices.display = is_custom
         self.query_one("#pro_review_bulk").display = is_custom
-        rows = filter_pro_offer_review(self.trials, mode, choices.selected)
+        selected_indices = list(choices.selected)
+        selected_count = len(selected_indices)
+        rows = filter_pro_offer_review(self.trials, mode, selected_indices)
+        duplicates = pro_duplicate_skus(rows) if is_custom else []
+        distinct_skus = len({item["product"] for item in self.trials})
+        distinct_selected = len({item["product"] for item in rows})
+        self.query_one("#pro_review_select_all", Button).disabled = (
+            not is_custom or (not duplicates and distinct_selected >= distinct_skus)
+        )
+        self.query_one("#pro_review_clear", Button).disabled = not is_custom or selected_count == 0
+        tried_any = any(item.get("tried_at") for item in self.trials)
+        try:
+            reset_btn = self.query_one("#pro_review_reset_history", Button)
+        except Exception:
+            reset_btn = None
+        if reset_btn is not None:
+            reset_btn.display = is_custom and tried_any
+            reset_btn.disabled = not (is_custom and tried_any)
         active_skipped = sum(1 for item in self.trials if item.get("active"))
-        if is_custom:
+        tried_skipped = sum(1 for item in self.trials if not item.get("active") and item.get("tried_at"))
+        if duplicates:
+            count_text: object = Text(
+                f"Pick only 1 Offer ID per SKU ({', '.join(duplicates)}).",
+                style="bold #f87171",
+            )
+        elif is_custom and not rows:
+            count_text = Text(
+                f"Select at least 1 offer to continue. (0 of {len(self.trials)} selected)",
+                style="bold #f87171",
+            )
+        elif is_custom:
             count_text = f"{len(rows)} observed offer(s) shown. ({len(rows)} of {len(self.trials)} selected)"
         else:
             count_text = f"{len(rows)} observed offer(s) shown."
+            skips = []
             if active_skipped:
-                count_text += f" ({active_skipped} active in Play skipped)"
+                skips.append(f"{active_skipped} active in Play")
+            if tried_skipped:
+                skips.append(f"{tried_skipped} previously tried")
+            if skips:
+                count_text += f" ({', '.join(skips)} skipped)"
         self.query_one("#pro_review_count", Static).update(count_text)
-        self.query_one("#pro_review_continue", Button).disabled = not rows
+        self.query_one("#pro_review_continue", Button).disabled = (not rows) or bool(duplicates)
         self.query_one("#pro_review_rows", Static).update(self._offer_table(rows))
         warning = ("Community reports possible Antigravity limits for the 15-month trial; "
                    "not confirmed by Google. " if any(item["product"] == PRO_15_MONTH_PRODUCT for item in rows) else "")
-        active_note = ("Active in Play offer(s) skipped by default; use Custom Selection to review. "
-                       if active_skipped and not is_custom else "")
+        skip_notes = ""
+        if not is_custom:
+            if active_skipped:
+                skip_notes += "Active in Play offer(s) skipped by default; use Custom Selection to review. "
+            if tried_skipped:
+                skip_notes += "Previously tried offer(s) skipped by default; use Custom Selection or Reset tried. "
+        multi_note = (
+            f"Multiple Offer IDs found for {', '.join(sorted(self._multi_offer_skus))}; "
+            "use Custom Selection to pick a specific Offer ID. "
+            if (self._multi_offer_skus and not is_custom) else ""
+        )
         self.query_one("#pro_review_warning", Static).update(
             ("Partial scan. All Offers includes only offers observed in this scan. " if self.partial else "")
-            + active_note + warning + "Antigravity compatibility is not guaranteed.")
+            + skip_notes + multi_note + warning + "Antigravity compatibility is not guaranteed.")
 
     @on(Button.Pressed, "#pro_review_continue")
     def continue_review(self) -> None:
@@ -369,8 +593,10 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         mode = self.query_one("#pro_review_mode", Select).value
         choices = self.query_one("#pro_review_custom", SelectionList)
         rows = filter_pro_offer_review(self.trials, mode, choices.selected)
-        products = [item["product"] for item in rows]
-        self.dismiss(products if products else None)
+        if not rows or pro_duplicate_skus(rows):
+            self._refresh_review()
+            return
+        self.dismiss(pro_offer_approval_specs(rows, self._multi_offer_skus))
 
     @on(Button.Pressed, "#pro_review_cancel")
     def cancel_pressed(self) -> None:
@@ -464,9 +690,13 @@ class ProToUltraReview(ModalScreen[tuple[str, str, str, int] | None]):
         self._target_labels = dict(zip(map(id, self.ultra_offers), target_labels))
 
     def compose(self) -> ComposeResult:
+        new_skus = frozenset(CATALOG.new_pro_trial_products)
         source_options = [
             (
-                self._source_labels[id(row)] + (f" ({row['purchased_at']})" if row.get("purchased_at") else ""),
+                _badged_option(
+                    "new" if row["source_product"] in new_skus else "pro",
+                    self._source_labels[id(row)] + (f" ({row['purchased_at']})" if row.get("purchased_at") else ""),
+                ),
                 row["source_product"],
             )
             for row in self.eligible_sources
@@ -1010,6 +1240,8 @@ class GoogleAITUI(App[None]):
     #results { width: 100%; height: 1fr; min-height: 0; overflow-y: auto; scrollbar-size: 1 1; }
     .group_panel { margin-bottom: 1; }
     #settings_group { border: round #244b41; border-title-color: #34d399; }
+    #settings_env_panel { display: none; border: round #1f3348; border-title-color: #34d399; padding: 0 2; }
+    #env_host_info, #env_device_info { height: auto; color: #cbd9e6; }
     #pro_group { border: round #244a6b; border-title-color: #38bdf8; }
     #welcome_panel { border: round #4d3b1e; border-title-color: #fbbf24; }
     #welcome_panel, #pro_group { display: none; }
@@ -1020,6 +1252,7 @@ class GoogleAITUI(App[None]):
     #progress .verified { background: #0f2520; color: #34d399; text-style: bold; }
     #settings_banner_prefix { width: auto; color: #7dd3fc; text-wrap: nowrap; }
     #update_status { width: 1fr; height: auto; color: #cbd9e6; }
+    #pro_new_badge { margin: 1 0 1 1; }
     #pro_meta_hint { text-align: right; color: #68829b; }
     #history { display: none; background: #0c131d; border: round #1f3348; padding: 0 1; margin-top: 1; color: #9cb3c9; }
     #history_toggle { width: auto; }
@@ -1104,7 +1337,7 @@ class GoogleAITUI(App[None]):
     Screen.compact .ep-badge--aligned { margin: 0; }
     Screen.compact .ep-meta-text { margin: 0 0 0 1; }
     Screen.compact .ep-slot-footer { min-height: 1; margin-top: 0; }
-    Screen.compact #quick_hint, Screen.compact #read_only { display: none; }
+    Screen.compact #quick_hint, Screen.compact #read_only, Screen.compact #settings_env_panel { display: none; }
     Screen.compact #debug_log { height: 5; margin-bottom: 0; }
     Screen.compact #settings_group .workflow-step,
     Screen.compact #welcome_panel .workflow-step,
@@ -1124,6 +1357,7 @@ class GoogleAITUI(App[None]):
     Screen.compact #progress { border: none; margin: 0; }
     Screen.compact #workflow_actions { margin-top: 0; padding-top: 0; border-top: none; }
     Screen.compact #advanced_label { margin-bottom: 0; }
+    Screen.compact #pro_new_badge { margin: 0 0 0 1; }
     Screen.compact #mode_hint { padding: 0; }
     Screen.tiny #ultra_scan_stop, Screen.tiny #pro_scan_stop { width: 17; }
     Screen.tiny #run_row { width: 17; }
@@ -1201,6 +1435,9 @@ class GoogleAITUI(App[None]):
         self.advanced_visible = False
         self._last_mode = "single"
         self._offer_report: dict | None = None
+        self._pending_pro_launch_items: list[dict] = []
+        self._env_snapshot: EnvironmentSnapshot | None = None
+        self._probed_env_devices: tuple[str, ...] = ()
 
     def compose(self) -> ComposeResult:
         yield DashboardHeader(self.title)
@@ -1241,11 +1478,17 @@ class GoogleAITUI(App[None]):
                         for stage in STAGES[:2]:
                             yield Static(f"○  {stage.number}. {stage.label}",
                                          id=f"stage_{stage.number}", classes="workflow-step")
+                    with PanelCard(panel_title="Environment & Device", id="settings_env_panel", classes="group_panel"):
+                        yield Static("", id="env_host_info", markup=False)
+                        yield Static("", id="env_device_info", markup=False)
                     with PanelCard(panel_title="Pro", id="pro_group", classes="group_panel"):
+                        pro_total = len(CATALOG.pro_trial_products)
+                        pro_new = CATALOG.new_pro_trial_products
+                        pro_base = pro_total - len(pro_new)
                         with Horizontal(id="pro_controls", classes="ep-slot-top"):
                             yield Static(
                                 "[b]Scan and review Pro offers[/b]\n"
-                                "[#8fa8c2]Scans 19 Pro SKUs ($0 first phase) · Opens review before checkout[/]",
+                                f"[#8fa8c2]Scans {pro_total} SKUs ({pro_base} Pro + {len(pro_new)} NEW, $0 first phase) · Opens review before checkout[/]",
                                 id="stack_pro_label", classes="ep-slot-lead",
                             )
                             yield AppButton("Run this step", tone="primary", id="stack_pro_step", classes="ep-slot-cta")
@@ -1256,6 +1499,8 @@ class GoogleAITUI(App[None]):
                         )
                         with Horizontal(id="pro_meta_row", classes="ep-slot-footer"):
                             yield StatusBadge("Pro · Ready", aligned=True, id="stage_pro")
+                            if pro_new:
+                                yield StatusBadge(f"{len(pro_new)} NEW", aligned=True, id="pro_new_badge", classes="tone-info")
                             yield Static("No checkout runs until Continue", id="pro_meta_hint", classes="ep-meta-text")
                     with PanelCard(panel_title="Ultra", id="welcome_panel", classes="group_panel"):
                         yield Static("ULTRA", id="welcome")
@@ -1365,6 +1610,8 @@ class GoogleAITUI(App[None]):
             tab = self.query_one(f"#tab_{name}", Button)
             tab.set_class(active, "active-tab")
             tab.label = f"▸ {titles[name]}" if active else titles[name]
+        if len(self.query("#settings_env_panel")):
+            self.query_one("#settings_env_panel").display = group == "settings"
         if group == "ultra" and (self.show_advanced or self.start_sequence) and not self.advanced_visible:
             self.advanced_pressed()
         self._sync_stop_button()
@@ -1732,17 +1979,40 @@ class GoogleAITUI(App[None]):
 
     @work(thread=True, exclusive=True, group="android-connection")
     def inspect_android_connection(self) -> None:
+        env_snapshot: EnvironmentSnapshot | None = None
         try:
             diagnosis = inspect_connection()
+            if diagnosis.status in ("missing_adb", "adb_error", "no_online_device", "ambiguous", "error"):
+                mapped = {
+                    "no_online_device": "disconnected",
+                    "error": "adb_error",
+                }.get(diagnosis.status, diagnosis.status)
+                env_snapshot = EnvironmentSnapshot(
+                    status=mapped,
+                    host=read_host_environment(),
+                    device=None,
+                    device_count=2 if diagnosis.status == "ambiguous" else 0,
+                )
+            else:
+                env_snapshot = collect_environment_snapshot()
         except Exception:
             diagnosis = ConnectionDiagnosis(
                 "error", "Connection check could not complete", (),
                 "Check the ADB installation and try again. No checkout was started.",
             )
-        self.call_from_thread(self._diagnosis_done, diagnosis)
+            env_snapshot = EnvironmentSnapshot("adb_error", read_host_environment())
+        self.call_from_thread(self._diagnosis_done, diagnosis, env_snapshot)
 
-    def _diagnosis_done(self, diagnosis: ConnectionDiagnosis) -> None:
+    def _diagnosis_done(self, diagnosis: ConnectionDiagnosis,
+                        env_snapshot: EnvironmentSnapshot | None = None) -> None:
         self._diagnosing = False
+        if env_snapshot is not None:
+            self._env_snapshot = env_snapshot
+            if env_snapshot.status == "connected" and env_snapshot.device and env_snapshot.device.serial:
+                self._probed_env_devices = (env_snapshot.device.serial,)
+            elif env_snapshot.status != "connected":
+                self._probed_env_devices = ()
+        self._refresh_env_panel()
         self.query_one("#diagnose", Button).disabled = False
         self.query_one("#quickstart", Button).disabled = False
         self.query_one("#run", Button).disabled = False
@@ -1756,11 +2026,22 @@ class GoogleAITUI(App[None]):
         self._update_run_mode()
         self._sync_status_chrome()
 
+    def _refresh_env_panel(self) -> None:
+        if not len(self.query("#env_host_info")):
+            return
+        host = self._env_snapshot.host if self._env_snapshot is not None else read_host_environment()
+        self.query_one("#env_host_info", Static).update(_format_host_env_text(host))
+        self.query_one("#env_device_info", Static).update(
+            _format_device_env_text(self._env_snapshot, self._connection_state)
+        )
+
     def on_mount(self) -> None:
         self.query_one("#settings_group").border_title = "Settings"
+        self.query_one("#settings_env_panel").border_title = "Environment & Device"
         self.query_one("#welcome_panel").border_title = "Ultra"
         self.query_one("#pro_group").border_title = "Pro"
         self.query_one("#status_panel").border_title = "Live Status"
+        self._refresh_env_panel()
         self._render_history(latest_history(self.repo),
                              "Previous run · choose the intended Play account" if self.windows_mode
                              else "Previous run · select an account and run Step 1 to verify")
@@ -1825,21 +2106,30 @@ class GoogleAITUI(App[None]):
                 (isinstance(self.screen, ConnectionNotice) and self.screen._retry_started is not None)):
             return
         self._connection_polling = True
-        self._inspect_connection_periodically(self._connection_generation, startup)
+        self._inspect_connection_periodically(
+            self._connection_generation, startup, self._probed_env_devices,
+        )
 
     @work(thread=True, exclusive=True, group="connection-monitor")
-    def _inspect_connection_periodically(self, generation: int, startup: bool = False) -> None:
+    def _inspect_connection_periodically(self, generation: int, startup: bool = False,
+                                         known_devices: tuple[str, ...] = ()) -> None:
+        env_snapshot: EnvironmentSnapshot | None = None
         try:
             result = poll_connection()
+            if result.state == "connected" and len(result.devices) == 1 and result.devices != known_devices:
+                env_snapshot = collect_environment_snapshot(result)
+            elif startup and result.state != "connected":
+                env_snapshot = EnvironmentSnapshot(status=result.state, host=read_host_environment())
         except Exception:
             result = ConnectionStatus("adb_error")
         try:
-            self.call_from_thread(self._connection_polled, result, generation, startup)
+            self.call_from_thread(self._connection_polled, result, generation, startup, env_snapshot)
         except RuntimeError:
             pass  # The app was closed while the ADB command was in flight.
 
     def _connection_polled(self, result: ConnectionStatus, generation: int | None = None,
-                           startup: bool = False) -> None:
+                           startup: bool = False,
+                           env_snapshot: EnvironmentSnapshot | None = None) -> None:
         if generation is not None and generation != self._connection_generation:
             return
         self._connection_polling = False
@@ -1849,12 +2139,23 @@ class GoogleAITUI(App[None]):
         previous = self._connection_state
         self._connection_state = result
         changed = previous != result
+        if env_snapshot is not None:
+            self._env_snapshot = env_snapshot
+            self._probed_env_devices = result.devices if result.state == "connected" else ()
+        elif result.state != "connected" or result.devices != self._probed_env_devices:
+            self._env_snapshot = None
+            self._probed_env_devices = ()
         if changed:
             # Invalidate results from the prior connection observation, even
             # when the same serial disconnects and later reconnects.
             self._connection_generation += 1
         if result.state == "connected":
             label = "Android connected (ADB)" if len(result.devices) == 1 else "Multiple ADB devices"
+            if len(result.devices) == 1 and self._env_snapshot and self._env_snapshot.device:
+                dev = self._env_snapshot.device
+                who = dev.emulator_hint or dev.model or "Android"
+                android = f" · Android {dev.android_version}" if dev.android_version else ""
+                label = f"Connected · {who}{android} (ADB)"
             card = self.query_one("#device", Static)
             card.update("Device  •  " + label)
             self._set_tone(card, "ok" if len(result.devices) == 1 else "warn")
@@ -1866,6 +2167,7 @@ class GoogleAITUI(App[None]):
             card = self.query_one("#device", Static)
             card.update("Device  •  Not connected")
             self._set_tone(card, "err")
+        self._refresh_env_panel()
         self._sync_status_chrome()
         # Compare against the device Step 1 actually checked, not the older
         # idle observation. ADB polling alone never enables paid steps.
@@ -2604,19 +2906,43 @@ class GoogleAITUI(App[None]):
             summary += " · Some products could not be fetched"
         self._set_status(summary)
         self._set_message("Review the offers. Continue requests an Android checkout; the result is not guaranteed.")
+        enriched_trials = enrich_pro_trials_with_history(trials, read_pro_history(self.repo, account))
 
         def finished(products: list[str] | None) -> None:
-            self._pro_review_finished(products, serial, account)
+            self._pro_review_finished(products, serial, account, enriched_trials)
 
-        self.push_screen(ProOfferReview(trials, partial=partial), finished)
+        self.push_screen(
+            ProOfferReview(enriched_trials, partial=partial, repo=self.repo, account=account),
+            finished,
+        )
 
-    def _pro_review_finished(self, products: list[str] | None, serial: str, account: str) -> None:
+    @staticmethod
+    def _selected_trial_items(trials: list[dict], approved: list[str]) -> list[dict]:
+        selected: list[dict] = []
+        for spec in approved:
+            if ":" in spec:
+                req_product, req_offer = spec.split(":", 1)
+            else:
+                req_product, req_offer = spec, None
+            match = next(
+                (item for item in trials
+                 if item["product"] == req_product and (req_offer is None or item.get("offer") == req_offer)),
+                None,
+            )
+            if match is not None:
+                selected.append(match)
+        return selected
+
+    def _pro_review_finished(self, products: list[str] | None, serial: str, account: str,
+                             reviewed_trials: list[dict] | None = None) -> None:
         if not products or self._exit_after_step:
+            self._pending_pro_launch_items = []
             if not self.busy:
                 self._set_pro_state("Ready")
                 self._set_status("Pro · Review cancelled")
                 self._set_message("No checkout opened. Confirm eligibility in Google One.")
             return
+        self._pending_pro_launch_items = self._selected_trial_items(reviewed_trials or [], products)
         previous_step, controls = self._lock_pro_controls(
             "Launch Pro checkout", "Opening Google Play checkout (cannot stop mid-launch; Q Quit waits).")
         self.run_pro_stack(serial, account, products, previous_step, controls)
@@ -2624,9 +2950,13 @@ class GoogleAITUI(App[None]):
     def pro_stack_launched(self, ok: bool, output: str, serial: str, account: str,
                            previous_step: int | None, controls: tuple) -> None:
         launched = ok and PRO_STACK_LAUNCHED_MARKER in output.splitlines()
+        pending_items = list(self._pending_pro_launch_items)
+        self._pending_pro_launch_items = []
         if not self._end_pro_action(previous_step, controls):
             return
         if launched:
+            if pending_items:
+                record_pro_history(self.repo, account, pending_items)
             self._set_pro_state("Completed")
             self._set_status("Pro · Checkout opened on Android")
             self._set_message("A Google Play checkout is open on Android. Nothing is confirmed yet. "

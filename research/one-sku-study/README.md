@@ -1,56 +1,62 @@
 # One-SKU / Play Billing research (isolated)
 
-Status: **research branch**. The offline helper in this directory is not imported by production. A bounded, read-only SKU query automatically follows a verified Step 1 and is integrated into the Textual UI on this research branch; see [usage](../../docs/SKU-EXPLORER.md). It has not been validated against a real Android/Google Play session.
+Status: **research branch**. Helpers in this directory are not imported by the production TUI or checkout flows. For the production bounded read-only explorer integrated into Step 1, see [usage](../../docs/SKU-EXPLORER.md). Live Play Billing behavior on real Android devices is separate from offline CI validation.
 
 ## Source and provenance
 
-Research input: user-provided `one-sku-study.zip` from https://drive.google.com/file/d/1Ne4izEP3gUTrbKYVrMxVyWFmRoL4BoT7/view (reviewed 2026-11-24). The archive includes `pro0.py`, `query_sku.py`, `scan_family.py`, `scan_hidden.py`, `scan_wide.py`, `proto_dump.js`, setup scripts and Chinese-language instructions. **No explicit redistribution license was found in the archive.** We have intentionally **not copied** its executable code, APKs or assets into this public repository. This research implementation is independent and standard-library-only. Verify rights and provenance before importing any third-party source.
+- Initial input: user-provided `one-sku-study.zip` (reviewed 2026-11-24). No explicit redistribution license was found, so no third-party binaries or code were copied into the repository.
+- Extended taxonomy & multi-region findings (reviewed 2026-12-09): incorporates cross-region product-ID naming patterns (`g1.<cap>.<tier|period>_eft`, `g1.<cap>.<period>_ip_<pct>.acq`, `g1.play.<tier>`, `g1.play.helium`, `subs_variant`, add-ons) reimplemented cleanly in standard-library Python.
 
-The source describes querying SKU families through Android Play Billing, including Google AI Pro free-trial and discounted variants. Prices, periods, stacking claims and product names in that archive are **unverified assertions**; returned metadata, including a zero-price first phase, does not prove an account is eligible or a subscription was activated. The archive's statement about Ultra availability must not be treated as an authoritative Google announcement.
+## Existing production architecture
 
-## Existing architecture on main
+- `ultra0.py`: shared ADB / Frida / Play Billing engine.
+- `sku_check_core.py` & `sku_check_runner.py`: isolated, token-free `queryProductDetailsAsync` reader capped at 10 SKUs per call, backed by `assets/frida/sku_query_readonly.js` (zero `launchBillingFlow`, zero purchase-token access, zero private Play database access).
+- `assets/catalog/sku_catalog.json`: shared catalog (`pro_trials.products` capped at 30 entries).
+- `tui_core.py` / `tui.py`: presentation and per-stage checkout confirmation gates.
 
-- `ultra0.py`: existing Android / ADB / Frida / Play Billing engine. The SKU runner delegates device and PID verification to its `get_target_frida_device` helper. The read-only JS payload is intentionally separate from the checkout-capable payload so it cannot accidentally launch checkout. It owns only its own short-lived read-only connection, never calls the checkout engine, and is independently checked for forbidden purchase operations.
-- `tui_core.py`: pure state, step model, report/outcome interpretation.
-- `tui.py`: Textual presentation and user approval gates.
-- Step 1: list/check offers; no checkout. Steps 2–5 may initiate a real transaction and require separate explicit approvals.
-- Existing safety contract: `AGENTS.md`, `SECURITY.md`, `DISCLAIMER.md`.
+## Tools in this directory
 
-## What this branch adds
+### 1. Offline discovery & normalization (`sku_research.py`)
 
-`sku_research.py` is an **offline** proof-of-concept, not a live SKU scanner. It:
+`sku_research.py` runs completely **offline** (no ADB, Frida, network, or private Android Play database reads):
 
-1. Generates a deduplicated sample set of SKU-name candidates based on documented naming patterns, without accessing a device or network.
-2. Reads **synthetic or manually redacted** offer metadata from local JSON.
-3. Outputs a strict allowlist of non-sensitive fields, excluding account identifiers, passwords, purchase tokens, offer tokens, card data and raw reports.
-4. Clearly marks eligibility and activation as **unverified**.
+1. `generate_candidates()` / `generate_matrix_candidates(preset="compact"|"wide", extra_tokens=...)`: generates deduplicated 4-axis SKU candidates covering standard capacities, `.ai`, `g1.ai.*`, `g1.gemini.*`, `g1.play.*`, `.annual`, `.subs_variant`, `.student`, `_eft` trials, and `_ip_<pct>[.acq]` intro offers.
+2. `extract_skus_from_path(...)`: scans local exported APK / APKS / XAPK / DEX / JS bundles on disk for `g1.*` identifiers (handling long add-on IDs > 30 characters and deriving unfamiliar seed segments for feedback loops).
+3. `normalize_offer(...)` & `summarize_offer(...)`: parses single-phase or multi-phase offer metadata, drops tokens/emails/account identifiers, classifies offers (`trial`, `intro`, or `base`), and preserves `eligibility_verified: false` and `subscription_active_verified: false`.
+4. `partition_catalog_diff(...)`: separates candidates into `in_pro_trials`, `in_catalog_other`, and `net_new` against `assets/catalog/sku_catalog.json`.
 
-Example (offline only, Python 3.10+):
+### 2. Read-only batch scanner & cross-region comparator (`batch_scanner.py`)
+
+`batch_scanner.py` wraps `sku_check_runner.check_skus()` sequentially in bounded batches of at most 10 SKUs per call (no `launchBillingFlow`, no `/data/data/com.android.vending/databases` grep, and device serials masked on output):
+
+- **Batch read-only scan** on a connected emulator/device prepared by Step 1 (`--serial <adb-serial>`): combines `--preset`, `--apk`, `--seed`, or custom lists, tracks `observed`, `no_offer_skus`, `missing_skus`, and diffs net-new findings against `assets/catalog/sku_catalog.json`.
+- **Cross-region comparison** (`--compare REGION=JSON ...`): merges sanitized JSON dumps (from `batch_scanner.py` or redacted offline snapshots) into a region-by-region Markdown matrix distinguishing **free trials** (`$0` first phase), **intro-price offers** (discounted **paid** first phase — never add these to `pro_trials.products`), and **base recurring plans**.
+
+## Usage examples
+
+Offline checks (Python 3.10+):
 
 ```sh
 python research/one-sku-study/sku_research.py --candidates
-python research/one-sku-study/sku_research.py --input research/one-sku-study/sample-offers.json
-python -m unittest discover -s tests -p 'test_one_sku_research.py' -v
+python research/one-sku-study/sku_research.py --matrix compact --diff-catalog
+python research/one-sku-study/sku_research.py --extract-apk path/to/GoogleOne.apk --diff-catalog
+python research/one-sku-study/sku_research.py --normalize research/one-sku-study/sample-offers.json
+python research/one-sku-study/batch_scanner.py --compare US=us_scan.json GB=gb_scan.json --markdown matrix.md
+python -m unittest discover -s tests -p "test_one_sku_research.py" -v
 ```
 
-## Detailed Check SKU proposal
+Authorized read-only batch scan (device already verified via Step 1; still requires manual Google Play verification before any purchase):
 
-See [CHECK-SKU-DESIGN.md](CHECK-SKU-DESIGN.md) for the dedicated query-only architecture, UI layout, full pricing-phase response contract, threat model, tests and rollout gates. **The offline helper is not the live query implementation.** See the current usage guide for the integrated read-only scan.
+```sh
+python research/one-sku-study/batch_scanner.py --serial 127.0.0.1:16384 --preset compact --tag US --out us_scan.json
+```
 
-## Historical integration design
+## Safety rules
 
-1. **Inventory existing offer-query API** in `ultra0.py`. If safe and compatible, extend the existing read-only Step 1 query to accept a **bounded, manually chosen** list of SKU candidates. Avoid importing the third-party `pro0.py`, running unreviewed BAT scripts, or automatically brute-forcing the Play Store.
-2. **Validate returned product details** against the active Google Play account, actual current offer and server-provided billing terms. Treat the full offer structure (introductory phases, recurrence, region, renewal pricing) separately from display labels.
-3. **Present results in the existing Textual UI**, grouped by confirmed available metadata, without exposing offer/purchase tokens. Distinguish `observed offer`, `possibly eligible`, `user-verified`, and `confirmed active`.
-4. **Preserve the payment gates**. Candidate discovery never automatically starts Steps 2–5, changes account, bypasses verification, applies a replacement/proration mode, or taps Subscribe.
-5. **Verify with mocked offline fixtures first** (Windows + Linux + macOS), then review separately before any authorized real-device testing. Never run checkout in CI.
+1. **Never import or restore private Play DB readers** (`/data/data/com.android.vending/databases`) into runtime or production paths. Use local exported APKs for static string discovery instead.
+2. **Never auto-add discovered SKUs to `assets/catalog/sku_catalog.json`** without auditing offer kind and regional terms. Intro-price SKUs (`*_ip_*`) charge real money on phase 1; `$0`-first-phase metadata still does not prove account eligibility or free renewal.
+3. Preserve strict allowlisting: never commit unredacted reports, tokens, or account emails.
 
-## Questions / blockers
+## Historical design archive
 
-- Establish third-party copyright/redistribution permission before any source-code import.
-- Confirm supported SKU naming and product details from reliable, current documentation or authorized observation; do not hardcode unverified free-month/discount guarantees.
-- Determine the existing `ultra0.py` read-only query interface and whether alternate SKUs can be passed without changing checkout behavior.
-- Determine how to avoid polling storms, leaking offer tokens, stale reports, account mismatch or inadvertent paid transactions.
-- The shared `dev` branch was observed **4 commits behind `main`** at branch creation. This independent research branch was based on latest `main`; refresh `dev` safely before opening a development integration PR. Do not merge this research branch straight to `main`.
-
-No user account, purchase, emulator or live offer was tested as part of this research.
+See [CHECK-SKU-DESIGN.md](CHECK-SKU-DESIGN.md) for the historical Step 1 UI architecture proposal and threat model. No real account, purchase, emulator, or live Play Store offer was executed for this offline research update.

@@ -22,7 +22,17 @@
       "g1.play.ai",
       "g1.ai.2tb.12months_eft",
       "g1.ai.5tb.12months_eft",
-      "g1.gemini.2tb.12months_eft"
+      "g1.gemini.2tb.12months_eft",
+      "g1.play.helium",
+      "g1.2tb.subs_variant",
+      "g1.2tb.6months_eft",
+      "g1.2tb.3months_eft",
+      "g1.2tb.1month_eft",
+      "g1.200gb.3months_eft",
+      "g1.200gb.1month_eft",
+      "g1.100gb.3months_eft",
+      "g1.100gb.1month_eft",
+      "g1.30gb.1month_eft"
     ],
     "reference_product": "g1.2tb.ai.subs_variant"
   },
@@ -61,6 +71,35 @@
     "products": {
       "30 TB": "g1.ai.pro",
       "20 TB": "g1.20tb.v2"
+    }
+  },
+  "reference_catalog": {
+    "description": "Read-only storage, annual, AI Plus/Pro/Ultra and Play-promo SKU catalog for metadata display and discovery diffing. Never automatically enabled for Pro-trial stacking, Plan A or Ultra checkout.",
+    "products": {
+      "g1.100gb": "Google One · 100 GB",
+      "g1.200gb": "Google One · 200 GB",
+      "g1.2tb": "Google AI Plus · 2 TB",
+      "g1.5tb": "Google AI Pro · 5 TB",
+      "g1.10tb": "Google AI Pro · 10 TB",
+      "g1.100gb.annual": "Google One · 100 GB Annual",
+      "g1.200gb.annual": "Google One · 200 GB Annual",
+      "g1.2tb.annual": "Google AI Plus · 2 TB Annual",
+      "g1.helium": "Google AI Plus · 400 GB (Helium)",
+      "g1.ai.plus": "Google AI Plus",
+      "g1.2tb.ai": "Google AI Pro · 5 TB (2tb.ai)",
+      "g1.ai.ultra": "Google AI Ultra",
+      "g1.30tb.v2": "Google AI Ultra · 30 TB v2",
+      "g1.play.helium": "Google AI Plus · 400 GB (Play promo)",
+      "g1.play.ai.ultra": "Google AI Ultra (Play promo)",
+      "g1.2tb.subs_variant": "Google AI Plus · 2 TB (variant)",
+      "g1.2tb.6months_eft": "Google AI Plus · 2 TB (6m EFT)",
+      "g1.2tb.3months_eft": "Google AI Plus · 2 TB (3m EFT)",
+      "g1.2tb.1month_eft": "Google AI Plus · 2 TB (1m EFT)",
+      "g1.200gb.3months_eft": "Google One · 200 GB (3m EFT)",
+      "g1.200gb.1month_eft": "Google One · 200 GB (1m EFT)",
+      "g1.100gb.3months_eft": "Google One · 100 GB (3m EFT)",
+      "g1.100gb.1month_eft": "Google One · 100 GB (1m EFT)",
+      "g1.30gb.1month_eft": "Google One · 30 GB (1m EFT)"
     }
   }
 }

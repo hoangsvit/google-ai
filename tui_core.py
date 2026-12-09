@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 
 from sku_check_core import SKU_RE
 from sku_catalog import CATALOG
+from stage_history import tried_entry_for
 
 
 @dataclass(frozen=True)
@@ -775,7 +776,7 @@ PRO_STACK_NOT_OPENED_MARKER = "EPLUS_PRO_STACK_NOT_OPENED"
 _PRO_PRODUCT_ID = SKU_RE
 
 
-def parse_pro_stack_scan(output: str, limit: int = 30) -> list[dict] | None:
+def parse_pro_stack_scan(output: str, limit: int = 100) -> list[dict] | None:
     """Parse the Pro stacking scan result; ``None`` means no valid result.
 
     The result is untrusted subprocess text: every field is validated and no
@@ -808,18 +809,112 @@ def parse_pro_stack_scan(output: str, limit: int = 30) -> list[dict] | None:
 
 
 PRO_15_MONTH_PRODUCT = CATALOG.pro_15_month_product
+NEW_PRO_TRIAL_PRODUCTS = frozenset(CATALOG.new_pro_trial_products)
+
+
+def _dedupe_pro_rows(rows: list[dict]) -> list[dict]:
+    """Keep at most one row per product ID so one checkout never duplicates a SKU."""
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for item in rows:
+        product = item["product"]
+        if product in seen:
+            continue
+        seen.add(product)
+        unique.append(item)
+    return unique
+
+
+def enrich_pro_trials_with_history(trials: list[dict], history: dict[str, dict]) -> list[dict]:
+    """Attach local checkout-opened metadata without modifying scan order or tokens."""
+    if not history:
+        return [dict(item) for item in trials]
+    enriched: list[dict] = []
+    for item in trials:
+        copy = dict(item)
+        entry = tried_entry_for(history, copy.get("product", ""), str(copy.get("offer") or ""))
+        if entry and entry.get("at"):
+            copy["tried_at"] = str(entry["at"])
+            copy["tried_runs"] = int(entry.get("runs") or 1)
+        enriched.append(copy)
+    return enriched
+
+
+def pro_duplicate_skus(rows: list[dict]) -> list[str]:
+    """Return duplicate product IDs in order when multiple offers share one SKU."""
+    seen: set[str] = set()
+    dupes: list[str] = []
+    for item in rows:
+        product = item["product"]
+        if product in seen:
+            if product not in dupes:
+                dupes.append(product)
+        else:
+            seen.add(product)
+    return dupes
+
+
+def pro_default_selection_indices(trials: list[dict]) -> list[int]:
+    """Return initial SelectionList indices (1 untried non-active offer per SKU)."""
+    seen: set[str] = set()
+    selected: list[int] = []
+    for i, item in enumerate(trials):
+        product = item["product"]
+        if item.get("active") or item.get("tried_at") or product in seen:
+            continue
+        seen.add(product)
+        selected.append(i)
+    return selected
+
+
+def pro_select_all_indices(trials: list[dict], current_selected: list[int] | None = None) -> list[int]:
+    """Return Select-all indices (every row when SKUs are unique, else 1 per SKU)."""
+    distinct_skus = {item["product"] for item in trials}
+    if len(distinct_skus) == len(trials):
+        return list(range(len(trials)))
+    current = set(current_selected or [])
+    by_product: dict[str, list[int]] = {}
+    for i, item in enumerate(trials):
+        by_product.setdefault(item["product"], []).append(i)
+    picked: list[int] = []
+    for indices in by_product.values():
+        chosen = next((i for i in indices if i in current), None)
+        if chosen is None:
+            chosen = next((i for i in indices if not trials[i].get("active") and not trials[i].get("tried_at")), None)
+        if chosen is None:
+            chosen = next((i for i in indices if not trials[i].get("active")), indices[0])
+        picked.append(chosen)
+    return sorted(picked)
+
+
+def pro_offer_approval_specs(rows: list[dict],
+                             multi_offer_skus: set[str] | frozenset[str] | None = None) -> list[str]:
+    """Format approved selections, pinning Offer ID when a SKU exposes multiple offers."""
+    multi = multi_offer_skus or frozenset()
+    specs: list[str] = []
+    for item in rows:
+        product = item["product"]
+        offer = str(item.get("offer") or "")
+        if product in multi and offer:
+            specs.append(f"{product}:{offer}")
+        else:
+            specs.append(product)
+    return specs
 
 
 def filter_pro_offer_review(trials: list[dict], mode: object = "all",
-                            selected: list[int] | None = None) -> list[dict]:
+                            selected: list[int] | None = None,
+                            new_skus: frozenset[str] = NEW_PRO_TRIAL_PRODUCTS) -> list[dict]:
     """Filter display rows only; never modify billing or checkout inputs."""
-    if mode == "exclude15":
-        return [item for item in trials
-                if not item.get("active") and item["product"] != PRO_15_MONTH_PRODUCT]
     if mode == "custom":
         indices = set(selected or [])
         return [item for i, item in enumerate(trials) if i in indices]
-    return [item for item in trials if not item.get("active")]
+    available = [item for item in trials if not item.get("active") and not item.get("tried_at")]
+    if mode == "exclude15":
+        return _dedupe_pro_rows([item for item in available if item["product"] != PRO_15_MONTH_PRODUCT])
+    if mode == "new":
+        return _dedupe_pro_rows([item for item in available if item["product"] in new_skus])
+    return _dedupe_pro_rows(available)
 
 
 def pro_stack_approval_message(trials: list[dict], account: str = "") -> str:

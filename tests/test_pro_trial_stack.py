@@ -15,7 +15,11 @@ from textual.widgets import Button, Static
 
 import pro_trial_stack as stack
 from tui import GoogleAITUI, ProOfferReview
-from tui_core import parse_pro_stack_scan, pro_stack_approval_message, filter_pro_offer_review
+from tui_core import (
+    enrich_pro_trials_with_history, filter_pro_offer_review, parse_pro_stack_scan,
+    pro_default_selection_indices, pro_duplicate_skus, pro_offer_approval_specs,
+    pro_select_all_indices, pro_stack_approval_message,
+)
 
 SERIAL = "emulator-5554"
 ACCOUNT = "tester@example.com"
@@ -110,6 +114,33 @@ class SelectionTests(unittest.TestCase):
     def test_malformed_input_is_empty(self):
         for value in (None, {}, "x", [None, 1]):
             self.assertEqual([], stack.select_free_trials(value))
+
+    def test_distinct_offers_on_same_sku_are_all_preserved(self):
+        rows = [
+            row("g1.2tb.ai.subs_variant", period="P6M", offer="6months-eft", token="TOK_PRO_6"),
+            row("g1.2tb.ai.subs_variant", period="P6M", offer="6months-eft-2", token="TOK_PRO_6_2"),
+            row("g1.2tb.ai.subs_variant", period="P6M", offer="6months-eft-ss-2026", token="TOK_PRO_6_SS"),
+            row("g1.2tb.ai.subs_variant", period="P1Y", offer="12months-eft", token="TOK_PRO_12"),
+            row("g1.play.helium", period="P1M", offer="eft-1mo", token="TOK_PLUS_1"),
+            row("g1.play.helium", period="P3M", offer="eft-3mo", token="TOK_PLUS_3"),
+            row("g1.play.helium", period="P6M", offer="eft-6mo", token="TOK_PLUS_6"),
+            row("g1.play.helium", period="P1Y", offer="eft-12mo", token="TOK_PLUS_12"),
+            row("g1.play.helium", period="P1Y", offer="eft-12mo", token="TOK_PLUS_DUP"),
+        ]
+        picked = stack.select_free_trials(rows)
+        self.assertEqual(
+            [
+                ("g1.play.helium", "eft-1mo"),
+                ("g1.play.helium", "eft-3mo"),
+                ("g1.2tb.ai.subs_variant", "6months-eft"),
+                ("g1.2tb.ai.subs_variant", "6months-eft-2"),
+                ("g1.2tb.ai.subs_variant", "6months-eft-ss-2026"),
+                ("g1.play.helium", "eft-6mo"),
+                ("g1.2tb.ai.subs_variant", "12months-eft"),
+                ("g1.play.helium", "eft-12mo"),
+            ],
+            [(item["product"], item["offer"]) for item in picked],
+        )
 
 
 class RunTests(unittest.TestCase):
@@ -234,6 +265,53 @@ class RunTests(unittest.TestCase):
                                             "--launch", "--approved", "g1.evil.sku"]))
             self.assertEqual(1, stack.main(["--serial", SERIAL, "--account", ACCOUNT,
                                             "--launch"]))
+            self.assertEqual(1, stack.main(["--serial", SERIAL, "--account", ACCOUNT,
+                                            "--scan", "--products", "g1.evil.sku"]))
+            self.assertEqual(1, stack.main(["--serial", SERIAL, "--account", ACCOUNT,
+                                            "--launch", "--approved", "g1.play.2tb.ai",
+                                            "--products", "g1.play.2tb.ai"]))
+
+    def test_scan_products_subset_queries_only_selected_skus(self):
+        bridge = FakeBridge([row("g1.play.2tb.ai", period="P3M"), row("g1.2tb.ai.6months_eft")])
+        code, text, _ = run_stack(bridge, products=["g1.2tb.ai.6months_eft"])
+        self.assertEqual(0, code)
+        self.assertEqual([["g1.2tb.ai.6months_eft"]], bridge.queried)
+        parsed = parse_pro_stack_scan(text)
+        self.assertEqual(["g1.2tb.ai.6months_eft"], [item["product"] for item in parsed])
+
+    def test_launch_with_specific_offer_id_uses_exact_token_and_rejects_duplicates(self):
+        rows = [
+            row("g1.2tb.ai.subs_variant", period="P6M", offer="6months-eft", token="TOK_PRO_6"),
+            row("g1.2tb.ai.subs_variant", period="P1Y", offer="12months-eft", token="TOK_PRO_12"),
+            row("g1.play.helium", period="P1M", offer="eft-1mo", token="TOK_PLUS_1"),
+            row("g1.play.helium", period="P1Y", offer="eft-12mo", token="TOK_PLUS_12"),
+        ]
+        bridge = FakeBridge(rows)
+        approved = stack._parse_approved("g1.2tb.ai.subs_variant:12months-eft,g1.play.helium:eft-12mo")
+        code, text, _ = run_stack(bridge, launch=True, approved=approved)
+        self.assertEqual(0, code)
+        self.assertIn(stack.LAUNCHED_MARKER, text)
+        self.assertEqual(
+            [
+                {"product": "g1.2tb.ai.subs_variant", "offerToken": "TOK_PRO_12", "keep": False},
+                {"product": "g1.play.helium", "offerToken": "TOK_PLUS_12", "keep": False},
+            ],
+            bridge.launched[0]["items"],
+        )
+
+        # Missing specific offer ID aborts safely before launch.
+        missing_bridge = FakeBridge(rows)
+        code_missing, text_missing, _ = run_stack(
+            missing_bridge, launch=True, approved={"g1.2tb.ai.subs_variant:6months-eft-ss-2026"},
+        )
+        self.assertEqual(2, code_missing)
+        self.assertEqual([], missing_bridge.launched)
+        self.assertIn(stack.CHANGED_MARKER, text_missing)
+
+        with self.assertRaises(ValueError):
+            stack._parse_approved("g1.play.helium:eft-1mo,g1.play.helium:eft-12mo")
+        with self.assertRaises(ValueError):
+            stack._parse_approved("g1.play.helium:bad offer!")
 
     def test_default_bridge_is_account_and_device_verified(self):
         with patch("multiline_ultra.FridaBridge") as bridge:
@@ -256,6 +334,40 @@ class RunTests(unittest.TestCase):
         code, text, _ = run_stack(LaunchBoom(self.ROWS), launch=True, approved={"g1.play.2tb.ai"})
         self.assertEqual(1, code)
         self.assertNotIn(stack.NOT_OPENED_MARKER, text)
+
+    def test_frida_bridge_query_chunks_above_18_and_preserves_pdmap(self):
+        from unittest.mock import MagicMock
+        import multiline_ultra as engine
+
+        self.assertIn("if (!keepMap) pdMap = {};", engine.FRIDA_JS)
+        bridge = engine.FridaBridge()
+        bridge.script = MagicMock()
+        posted = []
+
+        def post(command):
+            posted.append(command)
+            bridge.payloads["offers"] = {
+                "ev": "offers",
+                "rows": [{"product": p} for p in command["products"][:1]],
+                "incomplete": command.get("keepMap") is True,
+            }
+            bridge.events["offers"].set()
+
+        bridge.script.post.side_effect = post
+        # Single batch <= 18 sends exact legacy shape without keepMap.
+        rows_small = bridge.query(["g1.a", "g1.b"])
+        self.assertEqual(len(rows_small), 1)
+        self.assertFalse(bridge.query_incomplete)
+        self.assertEqual(posted[0], {"type": "command", "action": "query", "products": ["g1.a", "g1.b"]})
+
+        # 29 Pro SKUs splits cleanly into 18 + 11 with keepMap=True on chunk 2+.
+        posted.clear()
+        rows_large = bridge.query(list(stack.PRO_PRODUCTS))
+        self.assertEqual([len(cmd["products"]) for cmd in posted], [18, len(stack.PRO_PRODUCTS) - 18])
+        self.assertNotIn("keepMap", posted[0])
+        self.assertIs(posted[1].get("keepMap"), True)
+        self.assertEqual(len(rows_large), 2)
+        self.assertTrue(bridge.query_incomplete)
 
 
 class CloseBlockingAppsTests(unittest.TestCase):
@@ -363,12 +475,14 @@ class ParsingTests(unittest.TestCase):
         trials = [
             {"product": "g1.2tb.ai.15months_eft", "label": "15 months"},
             {"product": "g1.2tb.ai.18months_eft", "label": "18 months"},
+            {"product": "g1.play.helium", "label": "3 months"},
         ]
         self.assertEqual(trials, filter_pro_offer_review(trials))
         self.assertEqual(trials[1:], filter_pro_offer_review(trials, "exclude15"))
+        self.assertEqual(trials[2:], filter_pro_offer_review(trials, "new"))
         self.assertEqual(trials[:1], filter_pro_offer_review(trials, "custom", [0]))
         self.assertEqual([], filter_pro_offer_review(trials, "custom", []))
-        self.assertEqual(2, len(trials))
+        self.assertEqual(3, len(trials))
 
     def test_antigravity_warning_for_reported_sku(self):
         text = pro_stack_approval_message(
@@ -383,6 +497,220 @@ class ParsingTests(unittest.TestCase):
             [{"product": "g1.2tb.ai.18months_eft", "label": "18 months"}], ACCOUNT)
         self.assertNotIn("Antigravity warning:", text)
         self.assertIn("compatibility is not guaranteed", text)
+
+    def test_newly_added_pro_skus_show_sku_id_and_new_badge_in_pro_review(self):
+        trials = [
+            {"product": "g1.2tb.ai.6months_eft", "label": "6 months", "offer": "eft-6m"},
+            {"product": "g1.play.helium", "label": "3 months", "offer": "eft-3mo"},
+        ]
+        review = ProOfferReview(trials)
+        table_text = review._offer_table(trials).plain
+        # Existing original Pro SKU retains compact adaptive label; newly added SKU displays its ID + New badge.
+        self.assertNotIn("g1.2tb.ai.6months_eft", table_text)
+        self.assertIn("$0 trial", table_text)
+        self.assertIn("g1.play.helium", table_text)
+        self.assertIn("New · $0", table_text)
+
+        old_choice = review._choice_label(trials[0]).plain
+        self.assertTrue(old_choice.startswith(" PRO  "))
+        self.assertIn("Google AI Pro", old_choice)
+        new_choice = review._choice_label(trials[1]).plain
+        self.assertTrue(new_choice.startswith(" NEW  "))
+        self.assertIn("g1.play.helium", new_choice)
+        # Uniform badge width ensures every SKU starts at the exact same column.
+        self.assertEqual(old_choice.index("Google "), new_choice.index("Google "))
+
+        empty_table = review._offer_table([]).plain
+        self.assertIn("Select at least 1 offer to continue.", empty_table)
+        self.assertIn("No offers selected.", empty_table)
+
+    def test_pro_review_bulk_handlers_refresh_selection_and_validation(self):
+        trials = [
+            {"product": "g1.play.2tb.ai", "label": "3 months", "active": True},
+            {"product": "g1.2tb.ai.6months_eft", "label": "6 months"},
+        ]
+        review = ProOfferReview(trials)
+        review_mode = SimpleNamespace(value="custom")
+
+        class FakeChoices:
+            def __init__(self):
+                self.selected = [1]
+                self.display = False
+
+            def select_all(self):
+                self.selected = [0, 1]
+
+            def deselect_all(self):
+                self.selected = []
+
+        choices = FakeChoices()
+        bulk = SimpleNamespace(display=False)
+        select_all_btn = SimpleNamespace(disabled=False)
+        clear_btn = SimpleNamespace(disabled=False)
+        continue_btn = SimpleNamespace(disabled=False)
+        count_widget = SimpleNamespace(value=None, update=lambda v: setattr(count_widget, "value", v))
+        rows_widget = SimpleNamespace(value=None, update=lambda v: setattr(rows_widget, "value", v))
+        warning_widget = SimpleNamespace(value=None, update=lambda v: setattr(warning_widget, "value", v))
+        widgets = {
+            "#pro_review_mode": review_mode,
+            "#pro_review_custom": choices,
+            "#pro_review_bulk": bulk,
+            "#pro_review_select_all": select_all_btn,
+            "#pro_review_clear": clear_btn,
+            "#pro_review_continue": continue_btn,
+            "#pro_review_count": count_widget,
+            "#pro_review_rows": rows_widget,
+            "#pro_review_warning": warning_widget,
+        }
+        with patch.object(review, "query_one", side_effect=lambda selector, *_args: widgets[selector]):
+            review._refresh_review()
+            self.assertFalse(select_all_btn.disabled)
+            self.assertFalse(clear_btn.disabled)
+            self.assertFalse(continue_btn.disabled)
+
+            review.clear_all_pressed()
+            self.assertEqual([], choices.selected)
+            self.assertFalse(select_all_btn.disabled)
+            self.assertTrue(clear_btn.disabled)
+            self.assertTrue(continue_btn.disabled)
+            self.assertIn("Select at least 1 offer to continue.", str(count_widget.value))
+            self.assertIn("No offers selected.", str(rows_widget.value))
+
+            review.select_all_pressed()
+            self.assertEqual([0, 1], choices.selected)
+            self.assertTrue(select_all_btn.disabled)
+            self.assertFalse(clear_btn.disabled)
+            self.assertFalse(continue_btn.disabled)
+
+        import tempfile
+        from tui import GoogleAITUI
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            seen_commands = []
+
+            def fake_run_child(command, **_kwargs):
+                seen_commands.append(list(command))
+                return SimpleNamespace(returncode=0, stdout=SCAN_OK.stdout, stderr="")
+
+            with patch("tui.run_child", side_effect=fake_run_child):
+                app._run_pro_stack_process(SERIAL, ACCOUNT, None)
+
+            self.assertIn("--scan", seen_commands[0])
+            self.assertNotIn("--products", seen_commands[0])
+
+    def test_pro_history_dims_tried_offers_skips_them_by_default_and_guards_duplicate_skus(self):
+        from stage_history import read_pro_history, record_pro_history
+        from tui import GoogleAITUI
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            record_pro_history(repo, ACCOUNT, [
+                {"product": "g1.play.helium", "offer": "eft-1mo", "label": "1 month"},
+            ])
+            raw_trials = [
+                {"product": "g1.play.helium", "label": "1 month", "offer": "eft-1mo"},
+                {"product": "g1.play.helium", "label": "12 months (1 year)", "offer": "eft-12mo"},
+                {"product": "g1.2tb.ai.subs_variant", "label": "6 months", "offer": "6months-eft"},
+                {"product": "g1.2tb.ai.subs_variant", "label": "12 months (1 year)", "offer": "12months-eft"},
+            ]
+            enriched = enrich_pro_trials_with_history(raw_trials, read_pro_history(repo, ACCOUNT))
+            self.assertTrue(enriched[0].get("tried_at"))
+            self.assertFalse(enriched[1].get("tried_at"))
+
+            # Preset modes skip previously tried offers and pick 1 Offer ID per SKU cleanly.
+            self.assertEqual(
+                [("g1.play.helium", "eft-12mo"), ("g1.2tb.ai.subs_variant", "6months-eft")],
+                [(r["product"], r["offer"]) for r in filter_pro_offer_review(enriched, "all")],
+            )
+            self.assertEqual([1, 2], pro_default_selection_indices(enriched))
+            self.assertEqual([1, 2], pro_select_all_indices(enriched, [1, 2]))
+            self.assertEqual(["g1.play.helium"], pro_duplicate_skus(enriched[:2]))
+            self.assertEqual(
+                ["g1.play.helium:eft-12mo", "g1.2tb.ai.subs_variant:12months-eft"],
+                pro_offer_approval_specs([enriched[1], enriched[3]], {"g1.play.helium", "g1.2tb.ai.subs_variant"}),
+            )
+
+            review = ProOfferReview(enriched, repo=repo, account=ACCOUNT)
+            tried_choice = review._choice_label(enriched[0]).plain
+            fresh_choice = review._choice_label(enriched[1]).plain
+            self.assertTrue(tried_choice.startswith(" NEW  "))
+            self.assertIn("[eft-1mo]", tried_choice)
+            self.assertIn("Tried", tried_choice)
+            self.assertIn("[eft-12mo]", fresh_choice)
+            self.assertNotIn("Tried", fresh_choice)
+
+            tried_tbl = review._offer_table([enriched[0], enriched[1]]).plain
+            self.assertIn("Tried", tried_tbl)
+            self.assertIn("New · $0", tried_tbl)
+
+            # Duplicate SKU blocks Continue and prompts clearly; Reset tried restores normal state.
+            class MultiChoices:
+                def __init__(self):
+                    self.selected = [0, 1]
+                    self.replaced = {}
+
+                def select_all(self):
+                    self.selected = [0, 1, 2, 3]
+
+                def deselect_all(self):
+                    self.selected = []
+
+                def select(self, idx):
+                    if idx not in self.selected:
+                        self.selected.append(idx)
+
+                def replace_option_prompt_at_index(self, idx, prompt):
+                    self.replaced[idx] = prompt
+
+            choices = MultiChoices()
+            widgets = {
+                "#pro_review_mode": SimpleNamespace(value="custom"),
+                "#pro_review_custom": choices,
+                "#pro_review_bulk": SimpleNamespace(display=False),
+                "#pro_review_select_all": SimpleNamespace(disabled=False),
+                "#pro_review_clear": SimpleNamespace(disabled=False),
+                "#pro_review_reset_history": SimpleNamespace(display=False, disabled=True),
+                "#pro_review_continue": SimpleNamespace(disabled=False),
+                "#pro_review_count": SimpleNamespace(value=None, update=lambda v: widgets["#pro_review_count"].__setattr__("value", v)),
+                "#pro_review_rows": SimpleNamespace(value=None, update=lambda v: widgets["#pro_review_rows"].__setattr__("value", v)),
+                "#pro_review_warning": SimpleNamespace(value=None, update=lambda v: widgets["#pro_review_warning"].__setattr__("value", v)),
+            }
+            with patch.object(review, "query_one", side_effect=lambda selector, *_args: widgets[selector]):
+                review._refresh_review()
+                self.assertTrue(widgets["#pro_review_continue"].disabled)
+                self.assertIn("Pick only 1 Offer ID per SKU", str(widgets["#pro_review_count"].value))
+                self.assertTrue(widgets["#pro_review_reset_history"].display)
+
+                review.reset_history_pressed()
+                self.assertEqual({}, read_pro_history(repo, ACCOUNT))
+                self.assertNotIn("tried_at", enriched[0])
+                self.assertFalse(widgets["#pro_review_reset_history"].display)
+                self.assertIn(0, choices.replaced)
+
+                review.select_all_pressed()
+                self.assertEqual(2, len(choices.selected))
+                self.assertEqual([], pro_duplicate_skus([enriched[i] for i in choices.selected]))
+                self.assertFalse(widgets["#pro_review_continue"].disabled)
+
+            # History is recorded ONLY when pro_stack_launched confirms LAUNCHED_MARKER.
+            app = GoogleAITUI(repo=repo)
+            with (
+                patch.object(app, "_end_pro_action", return_value=True),
+                patch.object(app, "_set_pro_state"),
+                patch.object(app, "_set_status"),
+                patch.object(app, "_set_message"),
+                patch.object(app, "_lock_pro_controls", return_value=(None, ())),
+                patch.object(app, "run_pro_stack"),
+            ):
+                app._pro_review_finished(["g1.play.helium:eft-12mo"], SERIAL, ACCOUNT, raw_trials)
+                app.pro_stack_launched(False, stack.CHANGED_MARKER, SERIAL, ACCOUNT, None, ())
+                self.assertEqual({}, read_pro_history(repo, ACCOUNT))
+
+                app._pro_review_finished(["g1.play.helium:eft-12mo"], SERIAL, ACCOUNT, raw_trials)
+                app.pro_stack_launched(True, stack.LAUNCHED_MARKER, SERIAL, ACCOUNT, None, ())
+                recorded = read_pro_history(repo, ACCOUNT)
+                self.assertIn("g1.play.helium:eft-12mo", recorded)
 
 
 SCAN_OK = SimpleNamespace(returncode=0, stdout="EPLUS_PRO_STACK:" + json.dumps([
@@ -562,13 +890,22 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([1], choices.selected)
                     self.assertIn("1 of 2 selected",
                                   str(app.screen.query_one("#pro_review_count", Static).render()))
+                    clear_button = app.screen.query_one("#pro_review_clear", Button)
+                    select_all_button = app.screen.query_one("#pro_review_select_all", Button)
+                    self.assertFalse(clear_button.disabled)
+                    self.assertFalse(select_all_button.disabled)
                     await press(app, pilot, "#pro_review_clear")
                     self.assertEqual([], choices.selected)
+                    self.assertTrue(clear_button.disabled)
+                    self.assertFalse(select_all_button.disabled)
                     self.assertTrue(app.screen.query_one("#pro_review_continue", Button).disabled)
-                    self.assertIn("0 of 2 selected",
-                                  str(app.screen.query_one("#pro_review_count", Static).render()))
+                    count_render = str(app.screen.query_one("#pro_review_count", Static).render())
+                    self.assertIn("Select at least 1 offer to continue.", count_render)
+                    self.assertIn("0 of 2 selected", count_render)
                     await press(app, pilot, "#pro_review_select_all")
                     self.assertEqual([0, 1], choices.selected)
+                    self.assertTrue(select_all_button.disabled)
+                    self.assertFalse(clear_button.disabled)
                     self.assertFalse(app.screen.query_one("#pro_review_continue", Button).disabled)
 
     async def test_offer_table_fits_compact_and_standard_widths_without_wrapping(self):
