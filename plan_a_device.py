@@ -155,7 +155,7 @@ def ensure_frida_server(port=27042):
         sh("push", str(raw), remote, timeout=180, check=True)
         sh("shell", "chmod 755 %s" % remote, check=True)
     command = [ADB] + (["-s", SERIAL] if SERIAL else []) + [
-        "shell", "%s -l 0.0.0.0:%d" % (remote, port),
+        "shell", "%s --disable-preload -l 0.0.0.0:%d" % (remote, port),
     ]
     FRIDA_PROCESS = subprocess.Popen(
         command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

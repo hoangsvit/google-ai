@@ -257,6 +257,20 @@ def ensure_frida_client():
     os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
+def _frida_preload_disabled(running: str) -> bool:
+    """Only reuse servers whose actual argument list disables preloading."""
+    for pid in running.split():
+        if not pid.isdigit():
+            return False
+        try:
+            arguments = sh("shell", f"cat /proc/{pid}/cmdline", timeout=5).replace("\0", " ").split()
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return False
+        if not {"--disable-preload", "-P"}.intersection(arguments):
+            return False
+    return bool(running.strip())
+
+
 def ensure_frida_server():
     """Check running Frida version; replace 17.x with the matching 16.5.9 build."""
     ensure_frida_client()
@@ -266,11 +280,12 @@ def ensure_frida_server():
     except subprocess.TimeoutExpired:
         deployed_version = ""
     must_restart = os.environ.pop("ULTRA0_FRIDA_RESTART_SERVER", "") == "1"
-    if running and deployed_version == FRIDA_REQUIRED and not must_restart:
+    if (running and deployed_version == FRIDA_REQUIRED and not must_restart
+            and _frida_preload_disabled(running)):
         ok(f"frida-server {FRIDA_REQUIRED} is running")
         return
     if running:
-        warn(f"Restarting frida-server (device version: {deployed_version or 'unknown'})")
+        warn(f"Restarting frida-server (device version: {deployed_version or 'unknown'}; updating startup options)")
         for pid in running.split():
             if pid.isdigit():
                 sh("shell", f"kill {pid}")
@@ -302,9 +317,9 @@ def ensure_frida_server():
         sh("push", str(extracted), FRIDA_REMOTE, timeout=180, check=True)
         sh("shell", f"chmod 755 {FRIDA_REMOTE}", check=True)
     if "uid=0" in sh("shell", "id"):
-        sh("shell", f"nohup {FRIDA_REMOTE} -D >/dev/null 2>&1 &", timeout=15)
+        sh("shell", f"nohup {FRIDA_REMOTE} --disable-preload -D >/dev/null 2>&1 &", timeout=15)
     else:
-        sh("shell", f"su -c 'nohup {FRIDA_REMOTE} -D >/dev/null 2>&1 &'", timeout=15)
+        sh("shell", f"su -c 'nohup {FRIDA_REMOTE} --disable-preload -D >/dev/null 2>&1 &'", timeout=15)
     for _ in range(20):
         time.sleep(0.5)
         if sh("shell", "pidof frida-server || true").strip():

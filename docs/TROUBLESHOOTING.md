@@ -8,6 +8,7 @@
 | --- | --- |
 | **MuMu / ADB not detected** | Install/start MuMu separately, enable root/ADB, verify the correct connected Android instance and authorization. |
 | **Frida setup failure** | Review technical details; Frida **16.5.9** must be compatible with the host and device. |
+| **Play Store freezes on its logo when Frida starts** | Frida's preload optimization can prevent Android apps from starting on some MuMu instances. The maintained server launch commands use `--disable-preload`. After updating, run the Environment check once to replace an older running server's startup options, then retry **Check Device & Offers**. This retains Frida 16.5.9 and does not clear app data or change account, offer or checkout approvals. Compatibility with other emulator builds still needs separate validation. |
 | **Billing module setup failed** | Check that the selected Android device is authorized and that its root access and module file permissions are valid. Setup restricts the module's write permissions and may request root authorization on Android. A symbolic link or other non-regular module path is rejected; do not change permissions of unrelated files. Rerun the environment check. Before retrying a paid step, review Google Play subscriptions and payments. |
 | **Linux: ADB missing** | Install Platform-Tools; use `PATH` or `ADB_PATH`, then run `"${ADB_PATH:-adb}" devices`. |
 | **Linux: USB unauthorized / permission denied** | Check the USB cable, unlock the phone, approve debugging and inspect Linux USB/udev rules rather than Windows MuMu settings. |
