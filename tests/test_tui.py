@@ -3159,6 +3159,130 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("first@example.com", account_text)
                     self.assertIn("Play Store & Google One switched", str(app.query_one("#state", Static).render()))
 
+    async def test_redesigned_chrome_status_badge_idle_guide_and_tab_markers(self):
+        from device_diagnostics import ConnectionStatus
+        from textual.widgets import Button, Static
+        from tui import GoogleAITUI
+        from tui_core import Outcome
+        from ui_components import AppButton, PanelCard, TabButton
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(110, 35)) as pilot:
+                await pilot.pause()
+                self.assertIsInstance(app.query_one("#settings_group"), PanelCard)
+                self.assertEqual(app.query_one("#settings_group").border_title, "Settings")
+                self.assertEqual(app.query_one("#welcome_panel").border_title, "Ultra")
+                self.assertEqual(app.query_one("#pro_group").border_title, "Pro")
+                self.assertEqual(app.query_one("#status_panel").border_title, "Live Status")
+                self.assertEqual(
+                    [t.id for t in app.query("#group_tabs TabButton")],
+                    ["tab_settings", "tab_pro", "tab_ultra"],
+                )
+                self.assertEqual(str(app.query_one("#tab_settings", Button).label), "▸ Settings")
+                self.assertEqual(str(app.query_one("#tab_pro", Button).label), "Pro")
+                self.assertEqual(app.query_one("#settings_group").region.height, 10)
+                for selector in ("#choose_account", "#tab_settings", "#tab_pro", "#tab_ultra",
+                                 "#quickstart", "#settings_environment", "#diagnose", "#reload", "#history_toggle"):
+                    btn = app.query_one(selector, Button)
+                    self.assertIsInstance(btn, AppButton)
+                    self.assertEqual(btn.region.height, 3, selector)
+                self.assertEqual(app.query_one("#quickstart", Button).region.width, 25)
+                self.assertEqual(str(app.query_one("#stage_settings", Static).render()), "Setup · Ready")
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "○ STANDBY")
+                self.assertTrue(app.query_one("#idle_guide").display)
+
+                # Short startup guidance keeps the idle workflow cards visible on large terminals.
+                app._set_message("Start MuMu, enable ADB debugging and approve Android prompt.")
+                await pilot.pause()
+                self.assertTrue(app.query_one("#idle_guide").display)
+
+                app._connection_polled(ConnectionStatus("connected", ("emulator-5554",)))
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "● CONNECTED")
+
+                await pilot.click("#tab_ultra")
+                await pilot.pause()
+                self.assertEqual(app.query_one("#welcome_panel").region.height, 10)
+                self.assertEqual(app.query_one("#ultra_checkout", Button).region.width, 25)
+                for selector in ("#ultra_checkout", "#upgrade_existing", "#advanced_toggle"):
+                    self.assertEqual(app.query_one(selector, Button).region.height, 3, selector)
+
+                await pilot.click("#tab_pro")
+                await pilot.pause()
+                self.assertEqual(app.query_one("#pro_group").region.height, 10)
+                self.assertEqual(app.query_one("#stack_pro_step", Button).region.width, 25)
+                self.assertEqual(str(app.query_one("#tab_settings", Button).label), "Settings")
+                self.assertEqual(str(app.query_one("#tab_pro", Button).label), "▸ Pro")
+                self.assertEqual(app.query_one("#stack_pro_step", Button).region.height, 3)
+
+                app.busy = True
+                app._sync_status_chrome()
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "● RUNNING")
+                self.assertFalse(app.query_one("#idle_guide").display)
+
+                app.busy = False
+                app._finished(0, Outcome("environment_ok", "Environment complete", "Ready for Step 1."), None)
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "✓ DONE")
+                self.assertEqual(str(app.query_one("#stage_settings", Static).render()), "Setup · Completed")
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(90, 20)) as pilot:
+                await pilot.pause()
+                self.assertTrue(app.screen.has_class("compact"))
+                self.assertFalse(app.query_one("#idle_guide").display)
+                for tab in ("#tab_settings", "#tab_ultra", "#tab_pro"):
+                    btn = app.query_one(tab, Button)
+                    self.assertIsInstance(btn, TabButton)
+                    self.assertEqual(btn.region.height, 3, tab)
+
+    async def test_redesigned_modals_apply_compact_and_narrow_classes(self):
+        from tui import Approval, ConnectionNotice, GoogleAITUI
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(90, 20)) as pilot:
+                app.push_screen(Approval("Confirm paid checkout?", "Review price in Play Store."))
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Approval)
+                self.assertTrue(app.screen.has_class("compact"))
+                await pilot.click("#cancel")
+                await pilot.pause()
+
+                app.push_screen(ConnectionNotice("Android is not connected", "Start MuMu and retry."))
+                await pilot.pause()
+                self.assertIsInstance(app.screen, ConnectionNotice)
+                self.assertTrue(app.screen.has_class("compact"))
+                await pilot.click("#notice_close")
+                await pilot.pause()
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(58, 20)) as pilot:
+                app.push_screen(ConnectionNotice("Android is not connected", "Start MuMu and retry."))
+                await pilot.pause()
+                self.assertTrue(app.screen.has_class("compact"))
+                self.assertTrue(app.screen.has_class("narrow"))
+
+
+    async def test_settings_start_mumu_reopens_connection_notice_on_windows(self):
+        from tui import ConnectionNotice, GoogleAITUI
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(110, 35)) as pilot:
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#settings_start_mumu").label), "Start MuMu")
+                self.assertTrue(await pilot.click("#settings_start_mumu"))
+                await pilot.pause()
+                self.assertIsInstance(app.screen, ConnectionNotice)
+                self.assertTrue(await pilot.click("#notice_close"))
+                await pilot.pause()
+                self.assertNotIsInstance(app.screen, ConnectionNotice)
+
 
 if __name__ == "__main__":
     unittest.main()

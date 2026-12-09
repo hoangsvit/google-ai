@@ -49,6 +49,10 @@ from ultra_upgrade import (
     upgrade_approval_digest, upgrade_review_text,
 )
 from stage_history import latest_history, read_history, record_history
+from ui_components import (
+    COMPONENT_CSS, AlertBanner, AppButton, FooterKeyButton, GuideCard,
+    PanelCard, SegmentedTabs, StatusBadge, StatusCard, TabButton,
+)
 from ultra_checkout import parse_scan, approval_digest, review_text, LAUNCHED, CHANGED, ULTRA, ULTRA_LABELS, AFTER_LAUNCH
 
 STEP_TITLES = ("Environment", "Available offers", "30 GB + Gmail Add-on", "Add Ultra", "Remove 30 GB")
@@ -130,7 +134,9 @@ class DashboardHeader(Horizontal):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="dashboard_info"):
-            yield Static(self.display_title, id="dashboard_title")
+            with Horizontal(id="brand_group"):
+                yield Static("◈", id="brand_mark")
+                yield Static(self.display_title, id="dashboard_title")
             yield LocalClock(id="local_clock")
         yield Link("Play subscriptions", url="https://play.google.com/store/account/subscriptions",
                    tooltip="Open Google Play subscriptions in your browser", id="play_subscriptions")
@@ -150,17 +156,19 @@ class TechnicalLog(RichLog):
 class Approval(ModalScreen[bool]):
     """Clickable approval without long typed phrases."""
 
-    CSS = """
-    Approval { align: center middle; background: #070d19 75%; }
+    CSS = COMPONENT_CSS + """
+    Approval { align: center middle; background: #050910 84%; }
     #approval_card {
-        width: 68; max-width: 94%; height: auto; max-height: 94%;
-        padding: 1 2; background: #142236; border: round #4c7da4;
+        width: 72; max-width: 94%; height: auto; max-height: 94%;
+        padding: 1 2; background: #101824; border: round #f59e0b;
     }
-    #approval_title { text-style: bold; color: #f4f9ff; margin-bottom: 1; }
+    #approval_title { text-style: bold; margin-bottom: 1; }
     #approval_scroll { height: auto; max-height: 50vh; min-height: 0; overflow-y: auto; }
-    #approval_message { color: #d6e4f2; margin-bottom: 1; }
+    #approval_message { margin-bottom: 1; }
     #approval_actions { height: 3; min-height: 3; align-horizontal: right; }
-    #approval_actions Button { margin-left: 1; }
+    #approval_actions .ep-btn { margin-left: 1; }
+    Approval.compact #approval_card { padding: 0 2; }
+    Approval.compact #approval_title { margin-bottom: 0; }
     """
 
     def __init__(self, title: str, message: str) -> None:
@@ -168,13 +176,19 @@ class Approval(ModalScreen[bool]):
         self.title_text, self.message_text = title, message
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="approval_card"):
-            yield Static(self.title_text, id="approval_title")
+        with Vertical(id="approval_card", classes="ep-modal-card ep-modal-card--warn"):
+            yield AlertBanner(self.title_text, tone="warn", id="approval_title")
             with VerticalScroll(id="approval_scroll", can_focus=True):
-                yield Static(self.message_text, id="approval_message")
+                yield Static(self.message_text, id="approval_message", classes="ep-modal-well")
             with Horizontal(id="approval_actions"):
-                yield Button("Cancel", id="cancel")
-                yield Button("Continue", id="approve", variant="warning")
+                yield AppButton("Cancel", tone="neutral", id="cancel")
+                yield AppButton("Continue", tone="warning", id="approve")
+
+    def on_mount(self) -> None:
+        self.set_class(self.app.size.height <= 22, "compact")
+
+    def on_resize(self, event) -> None:
+        self.set_class(event.size.height <= 22, "compact")
 
     @on(Button.Pressed, "#approval_actions Button")
     def approve(self, event: Button.Pressed) -> None:
@@ -186,35 +200,42 @@ class ProOfferReview(ModalScreen[list[str] | None]):
 
     BINDINGS = [("escape", "cancel_review", "Cancel")]
 
-    CSS = """
-    ProOfferReview { align: center middle; background: #070d19 75%; }
+    CSS = COMPONENT_CSS + """
+    ProOfferReview { align: center middle; background: #050910 84%; }
     #pro_review_card { width: 96; max-width: 98%; height: 100%; max-height: 31;
-                       padding: 0 1; border: round #4c7da4; background: #142236; }
-    #pro_review_card .section { text-style: bold; color: #f4f9ff; margin-bottom: 0; }
-    #pro_review_scroll { height: 1fr; min-height: 3; }
+                       padding: 0 1; border: round #38bdf8; background: #101824; }
+    #pro_review_card .section { text-style: bold; margin-bottom: 0; }
+    #pro_review_mode > SelectCurrent { background: #0c131d; border: round #25384f; padding: 0 1; }
+    #pro_review_mode:focus > SelectCurrent { border: round #38bdf8; }
+    #pro_review_scroll { height: 1fr; min-height: 5; }
     #pro_review_bulk { height: auto; margin-bottom: 0; align-horizontal: right; }
-    #pro_review_bulk Button { width: auto; min-width: 12; height: 1; min-height: 1; margin-left: 1;
-                              border: none; padding: 0 1; background: #18364e; color: #8ae9f5; }
-    #pro_review_bulk Button:hover, #pro_review_bulk Button:focus { background: #234d6e; color: #ffffff; text-style: bold; }
+    #pro_review_bulk .ep-btn {
+        width: auto; min-width: 12; height: 1; min-height: 1; margin-left: 1;
+        border: none; padding: 0 1; background: #162638; color: #7dd3fc; text-style: none;
+    }
+    #pro_review_bulk .ep-btn:hover, #pro_review_bulk .ep-btn:focus {
+        background: #1e354d; color: #ffffff; text-style: bold;
+    }
     #pro_review_custom {
-        height: 8; min-height: 4; border: round #385873; background: #0d1b2c; margin-bottom: 1;
+        height: 8; min-height: 4; border: round #25384f; background: #0c131d; margin-bottom: 1;
     }
     #pro_review_custom > .selection-list--button,
     #pro_review_custom > .selection-list--button-highlighted {
-        color: #0d1b2c; background: #0d1b2c;
+        color: #0c131d; background: #0c131d;
     }
     #pro_review_custom > .selection-list--button-selected {
-        color: #6ef2b4; background: #12382c; text-style: bold;
+        color: #34d399; background: #0f2520; text-style: bold;
     }
     #pro_review_custom > .selection-list--button-selected-highlighted {
-        color: #a6ffcf; background: #184b3b; text-style: bold;
+        color: #6ee7b7; background: #13352c; text-style: bold;
     }
-    #pro_review_warning { color: #ffd37a; background: #2c2112; padding: 0 1; margin: 0; height: auto; }
-    #pro_review_rows { height: auto; color: #c8daeb; }
-    #pro_review_count { height: 1; color: #9ecce8; text-style: bold; margin-bottom: 0; }
-    #pro_review_footer { height: auto; color: #b9cde0; margin-top: 0; }
+    #pro_review_warning { margin: 0; }
+    #pro_review_rows { height: auto; color: #cbd9e6; }
+    #pro_review_count { height: 1; color: #38bdf8; text-style: bold; margin-bottom: 0; }
+    #pro_review_footer { height: auto; color: #8fa8c2; margin-top: 0; }
     #pro_review_actions { height: 3; }
-    #pro_review_actions Button { width: 1fr; }
+    #pro_review_actions .ep-btn { width: 1fr; }
+    #pro_review_cancel { margin-right: 1; }
     """
 
     def __init__(self, trials: list[dict], *, partial: bool = False) -> None:
@@ -241,19 +262,19 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         avail = max(48, card_width - 6)
         table = Table(
             box=box.ROUNDED, expand=True, padding=(0, 1),
-            border_style="#385873", header_style="bold #8edff1",
+            border_style="#23384f", header_style="bold #38bdf8",
         )
-        table.add_column("#", justify="right", style="#7ea4c4", no_wrap=True)
+        table.add_column("#", justify="right", style="#68829b", no_wrap=True)
         table.add_column("Period", style="#e6f1fa", no_wrap=True)
-        table.add_column("Plan", style="#ffffff", overflow="fold")
+        table.add_column("Plan", style="#f1f6fb", overflow="fold")
         table.add_column("Note", no_wrap=True)
         for idx, item in enumerate(rows, 1):
             if item.get("active"):
-                note = Text("Active", style="bold #ffd479")
+                note = Text("Active", style="bold #fbbf24")
             elif item["product"] == PRO_15_MONTH_PRODUCT:
-                note = Text("15m warn", style="bold #ffd479")
+                note = Text("15m warn", style="bold #fbbf24")
             else:
-                note = Text("$0 trial", style="#7ef0b8")
+                note = Text("$0 trial", style="bold #34d399")
             cells: list[object] = [
                 str(idx),
                 str(item.get("label") or "unknown"),
@@ -270,26 +291,26 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         return Text.from_ansi(buf.getvalue().rstrip("\r\n"))
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="pro_review_card"):
-            yield Static("Offer Selection", classes="section")
+        with Vertical(id="pro_review_card", classes="ep-modal-card"):
+            yield AlertBanner("Offer Selection", tone="info", classes="section")
             yield Select([("All Offers (Default)", "all"),
                           ("Exclude 15-Month Offer", "exclude15"),
                           ("Custom Selection", "custom")],
                          value="all", allow_blank=False, id="pro_review_mode")
-            yield Static("", id="pro_review_warning")
+            yield AlertBanner("", tone="warn", id="pro_review_warning")
             yield Static("", id="pro_review_count", markup=False)
             with VerticalScroll(id="pro_review_scroll"):
                 with Horizontal(id="pro_review_bulk"):
-                    yield Button("Select all", id="pro_review_select_all")
-                    yield Button("Clear", id="pro_review_clear")
+                    yield AppButton("Select all", tone="neutral", compact_inline=True, id="pro_review_select_all")
+                    yield AppButton("Clear", tone="neutral", compact_inline=True, id="pro_review_clear")
                 yield SelectionList(*[(self._choice_label(item), i, not bool(item.get("active")))
                                       for i, item in enumerate(self.trials)],
                                     id="pro_review_custom")
                 yield Static("", id="pro_review_rows", markup=False)
             yield Static("Continue requests an Android checkout; eligibility and launch are not guaranteed.", id="pro_review_footer")
             with Horizontal(id="pro_review_actions"):
-                yield Button("Cancel", id="pro_review_cancel")
-                yield Button("Continue", id="pro_review_continue", variant="primary")
+                yield AppButton("Cancel", tone="neutral", id="pro_review_cancel")
+                yield AppButton("Continue", tone="primary", id="pro_review_continue")
 
     def on_mount(self) -> None:
         self._refresh_review()
@@ -360,11 +381,17 @@ class ProOfferReview(ModalScreen[list[str] | None]):
 
 
 class SetupNotice(ModalScreen[None]):
-    CSS = """
-    SetupNotice { align: center middle; }
-    #notice_card { width: 64; max-width: 94%; height: auto; max-height: 90%;
-                   padding: 1 2; background: #15243a; border: round #d6a34f; }
+    CSS = COMPONENT_CSS + """
+    SetupNotice { align: center middle; background: #050910 84%; }
+    #notice_card { width: 72; max-width: 94%; height: auto; max-height: 90%;
+                   padding: 1 2; background: #101824; border: round #f59e0b; }
     #notice_scroll { height: auto; max-height: 1fr; }
+    #notice_card .section { text-style: bold; margin-bottom: 1; }
+    #notice_card #notice_body,
+    #notice_card #app_notice_instruction,
+    #notice_card #connection_instruction {
+        margin-bottom: 1;
+    }
     #notice_close { width: 100%; }
     """
 
@@ -374,11 +401,11 @@ class SetupNotice(ModalScreen[None]):
         self.close_label = close_label
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="notice_card"):
+        with Vertical(id="notice_card", classes="ep-modal-card ep-modal-card--warn"):
             with VerticalScroll(id="notice_scroll"):
-                yield Static(self.notice_title, classes="section")
-                yield Static(self.instruction)
-            yield Button(self.close_label, id="notice_close", variant="primary")
+                yield AlertBanner(self.notice_title, tone="warn", classes="section")
+                yield Static(self.instruction, id="notice_body", classes="ep-modal-well")
+            yield AppButton(self.close_label, tone="primary", id="notice_close")
 
     @on(Button.Pressed, "#notice_close")
     def close_notice(self) -> None:
@@ -389,22 +416,24 @@ class ProToUltraReview(ModalScreen[tuple[str, str, str, int] | None]):
     """Review an active Pro subscription, target Ultra tier and replacement mode."""
 
     BINDINGS = [("escape", "cancel_upgrade", "Cancel")]
-    CSS = """
-    ProToUltraReview { align: center middle; background: #070d19 75%; }
+    CSS = COMPONENT_CSS + """
+    ProToUltraReview { align: center middle; background: #050910 84%; }
     #pro_ultra_card {
         width: 84; max-width: 96%; height: 94%; max-height: 33;
-        padding: 0 2; background: #142236; border: round #4c7da4;
+        padding: 0 2; background: #101824; border: round #f59e0b;
     }
-    #pro_ultra_title { text-style: bold; color: #f4f9ff; margin: 1 0; }
+    #pro_ultra_title { text-style: bold; margin: 1 0; }
     #pro_ultra_scroll { height: 1fr; min-height: 2; overflow-y: auto; }
-    #pro_ultra_scroll Static { height: auto; margin-bottom: 0; color: #9ecce8; text-style: bold; }
+    #pro_ultra_scroll Static { height: auto; margin-bottom: 0; color: #7dd3fc; text-style: bold; }
     #pro_ultra_scroll Select { margin-bottom: 1; }
+    #pro_ultra_scroll Select > SelectCurrent { background: #0c131d; border: round #25384f; padding: 0 1; }
+    #pro_ultra_scroll Select:focus > SelectCurrent { border: round #38bdf8; }
     #pro_ultra_scroll #pro_ultra_summary {
         color: #dbe9f6; text-style: none; padding: 0 1;
-        background: #0d1b2c; border: round #385873;
+        background: #0c131d; border: round #1f3348;
     }
     #pro_ultra_actions { height: 3; min-height: 3; dock: bottom; align-horizontal: right; }
-    #pro_ultra_actions Button { margin-left: 1; }
+    #pro_ultra_actions .ep-btn { margin-left: 1; }
     ProToUltraReview.compact #pro_ultra_card { height: 100%; }
     ProToUltraReview.compact #pro_ultra_title { margin: 0; }
     ProToUltraReview.compact #pro_ultra_scroll Select { margin-bottom: 0; }
@@ -450,8 +479,8 @@ class ProToUltraReview(ModalScreen[tuple[str, str, str, int] | None]):
             for row in self.ultra_offers
         ]
         mode_options = [(replacement_mode_label(mode), mode) for mode in REPLACEMENT_MODES]
-        with Vertical(id="pro_ultra_card"):
-            yield Static("Review Pro → Ultra upgrade (paid)", id="pro_ultra_title", markup=False)
+        with Vertical(id="pro_ultra_card", classes="ep-modal-card ep-modal-card--warn"):
+            yield AlertBanner("Review Pro → Ultra upgrade (paid)", tone="warn", id="pro_ultra_title", markup=False)
             with VerticalScroll(id="pro_ultra_scroll", can_focus=True):
                 yield Static("Active Pro subscription to replace", markup=False)
                 yield Select(source_options, value=self.eligible_sources[0]["source_product"],
@@ -464,8 +493,8 @@ class ProToUltraReview(ModalScreen[tuple[str, str, str, int] | None]):
                              allow_blank=False, id="pro_ultra_mode")
                 yield Static("", id="pro_ultra_summary", markup=False)
             with Horizontal(id="pro_ultra_actions"):
-                yield Button("Cancel", id="pro_ultra_cancel")
-                yield Button("Continue", id="pro_ultra_continue", variant="warning")
+                yield AppButton("Cancel", tone="neutral", id="pro_ultra_cancel")
+                yield AppButton("Continue", tone="warning", id="pro_ultra_continue")
 
     def on_mount(self) -> None:
         self.set_class(self.app.size.height <= 22, "compact")
@@ -536,7 +565,8 @@ class MissingAppNotice(SetupNotice):
     CSS = SetupNotice.CSS + """
     MissingAppNotice { align: center middle; }
     #app_notice_actions { height: 3; }
-    #app_notice_actions Button { width: 1fr; min-width: 0; }
+    #app_notice_actions .ep-btn { width: 1fr; }
+    #app_notice_actions #notice_close { margin-right: 1; }
     """
 
     def __init__(self, title: str, instruction: str, serial: str) -> None:
@@ -544,13 +574,13 @@ class MissingAppNotice(SetupNotice):
         self.serial = serial
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="notice_card"):
+        with Vertical(id="notice_card", classes="ep-modal-card ep-modal-card--warn"):
             with VerticalScroll(id="notice_scroll"):
-                yield Static(self.notice_title, classes="section")
-                yield Static(self.instruction, id="app_notice_instruction")
+                yield AlertBanner(self.notice_title, tone="warn", classes="section")
+                yield Static(self.instruction, id="app_notice_instruction", classes="ep-modal-well")
             with Horizontal(id="app_notice_actions"):
-                yield Button("Got it", id="notice_close")
-                yield Button("Open Google Play", id="open_google_play", variant="primary")
+                yield AppButton("Got it", tone="neutral", id="notice_close")
+                yield AppButton("Open Google Play", tone="primary", id="open_google_play")
 
     @on(Button.Pressed, "#open_google_play")
     def open_play_pressed(self) -> None:
@@ -589,29 +619,31 @@ class MissingAppNotice(SetupNotice):
 
 class AccountPicker(ModalScreen[object]):
     """Choose a target account or switch Android Play and Google One profiles."""
-    CSS = """
-    AccountPicker { align: center middle; background: #071526 80%; }
-    #account_picker { width: 78; max-width: 96%; height: 94%; max-height: 24; padding: 1 2;
-                      background: #15243a; border: round #3d6383; }
-    AccountPicker.empty #account_picker { max-height: 15; }
+    CSS = COMPONENT_CSS + """
+    AccountPicker { align: center middle; background: #050910 84%; }
+    #account_picker { width: 82; max-width: 96%; height: 94%; max-height: 24; padding: 1 2;
+                      background: #101824; border: round #38bdf8; }
+    #account_picker .section { text-style: bold; margin-bottom: 1; }
+    AccountPicker.empty #account_picker { max-height: 19; }
     #account_picker_scroll { width: 100%; height: 1fr; min-height: 2; overflow-y: auto; }
-    #account_picker_current { color: #b7d7f0; margin-bottom: 1; }
-    #account_picker_hint { color: #9fc0db; margin-bottom: 1; }
+    #account_picker_current { margin-bottom: 1; }
+    #account_picker_hint { color: #9cb3c9; margin-bottom: 1; }
     #account_choice { width: 100%; }
-    #account_switch_status { margin-top: 1; padding: 0 1; background: #102033;
-                             border-left: outer #4c86b5; color: #dbefff; display: none; }
-    #account_switch_status.error { border-left: outer #d97373; color: #ffd4d4; }
-    #account_remove { width: 100%; margin-top: 1; height: 3; min-height: 1;
-                      background: #1a2d44; border: round #476885; }
+    #account_choice > SelectCurrent { background: #0c131d; border: round #25384f; padding: 0 1; }
+    #account_choice:focus > SelectCurrent { border: round #38bdf8; }
+    #account_switch_status { margin-top: 1; display: none; }
+    #account_switch_status.error { border-left: thick #f87171; background: #141219; color: #fca5a5; }
+    #account_remove { width: 100%; margin-top: 1; }
     #account_picker_actions { width: 100%; height: auto; dock: bottom; margin-top: 1; }
-    #account_picker_actions Button { width: 1fr; min-width: 0; margin-right: 1; }
-    #account_picker_actions Button.last { margin-right: 0; }
+    #account_picker_actions .ep-btn { width: 1fr; margin-right: 1; padding: 0; }
+    #account_picker_actions .ep-btn.last { margin-right: 0; }
     AccountPicker.compact #account_picker { padding: 0 2; }
+    AccountPicker.compact #account_picker .section,
     AccountPicker.compact #account_picker_current,
     AccountPicker.compact #account_picker_hint { margin-bottom: 0; }
-    AccountPicker.compact #account_remove { height: 1; min-height: 1; border: none; }
+    AccountPicker.compact #account_remove { height: 1; min-height: 1; border: none; background: #1b161d; }
     AccountPicker.narrow #account_picker_actions { layout: vertical; margin-top: 1; }
-    AccountPicker.narrow #account_picker_actions Button {
+    AccountPicker.narrow #account_picker_actions .ep-btn {
         width: 100%; height: 1; min-height: 1; border: none; margin: 1 0 0 0;
     }
     AccountPicker.narrow #account_picker_actions Button.first { margin-top: 0; }
@@ -648,10 +680,10 @@ class AccountPicker(ModalScreen[object]):
         return "Toolkit target account: not selected yet"
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="account_picker"):
+        with Vertical(id="account_picker", classes="ep-modal-card"):
             with VerticalScroll(id="account_picker_scroll"):
-                yield Static("Google accounts on this device", classes="section")
-                yield Static(self._current_summary_text(), id="account_picker_current")
+                yield AlertBanner("Google accounts on this device", tone="info", classes="section")
+                yield AlertBanner(self._current_summary_text(), tone="ok", id="account_picker_current")
                 if self.options:
                     if self.can_switch:
                         hint = (
@@ -675,21 +707,21 @@ class AccountPicker(ModalScreen[object]):
                         "No accounts are available to select. You can remove an account in Android settings.",
                         id="account_picker_hint",
                     )
-                yield Static("", id="account_switch_status")
+                yield AlertBanner("", tone="info", id="account_switch_status")
                 if self.can_remove:
-                    yield Button("Remove account in Android", id="account_remove")
+                    yield AppButton("Remove account in Android", tone="danger", compact_inline=True, id="account_remove")
             with Horizontal(id="account_picker_actions"):
-                yield Button("Close", id="account_cancel",
-                             classes=("first" if self.options else "first last"))
+                yield AppButton("Close", tone="neutral", id="account_cancel",
+                                classes=("first" if self.options else "first last"))
                 if self.options:
-                    yield Button(
+                    yield AppButton(
                         "Use selected account", id="account_accept",
-                        variant="default" if self.can_switch else "primary",
+                        tone="neutral" if self.can_switch else "primary",
                         classes=("" if self.can_switch else "last"),
                     )
                     if self.can_switch:
-                        yield Button("Switch Play & One", id="account_switch",
-                                     variant="primary", classes="last")
+                        yield AppButton("Switch Play & One", tone="primary",
+                                        id="account_switch", classes="last")
 
     def on_mount(self) -> None:
         self.set_class(not self.options, "empty")
@@ -810,34 +842,43 @@ class AccountPicker(ModalScreen[object]):
 class ConnectionNotice(SetupNotice):
     """Dismissible warning for a missing Android connection."""
     CSS = SetupNotice.CSS + """
-    ConnectionNotice { align: center middle; background: #081424 75%; }
+    ConnectionNotice { align: center middle; background: #050910 84%; }
+    ConnectionNotice #notice_card { width: 74; max-width: 98%; padding: 1 1; border: round #f87171; }
+    ConnectionNotice #connection_instruction { border: round #3a2329; background: #0c131d; }
     #connection_actions { height: auto; margin-top: 1; }
-    #connection_actions Button { width: 1fr; min-width: 0; }
+    #connection_actions .ep-btn { width: 1fr; padding: 0; }
     #connection_start_mumu, #connection_retry { margin-right: 1; }
+    ConnectionNotice.compact #notice_card { padding: 0 1; max-height: 98%; }
+    ConnectionNotice.compact #notice_card .section,
+    ConnectionNotice.compact #notice_card #connection_instruction {
+        border: none; border-left: thick #f87171; margin-bottom: 0;
+    }
     ConnectionNotice.narrow #connection_actions { layout: vertical; margin-top: 0; }
-    ConnectionNotice.narrow #connection_actions Button {
-        width: 100%; height: 1; margin: 1 0 0 0; border: none;
+    ConnectionNotice.narrow #connection_actions .ep-btn {
+        width: 100%; height: 1; min-height: 1; margin: 1 0 0 0; border: none;
     }
     """
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="notice_card"):
+        with Vertical(id="notice_card", classes="ep-modal-card ep-modal-card--err"):
             with VerticalScroll(id="notice_scroll"):
-                yield Static(self.notice_title, classes="section")
-                yield Static(self.instruction, id="connection_instruction")
+                yield AlertBanner(self.notice_title, tone="err", classes="section")
+                yield Static(self.instruction, id="connection_instruction", classes="ep-modal-well")
             with Horizontal(id="connection_actions"):
                 if sys.platform == "win32":
-                    yield Button("Start MuMu", id="connection_start_mumu", variant="success")
-                yield Button("Retry connection", id="connection_retry", variant="primary")
-                yield Button("Got it", id="notice_close")
+                    yield AppButton("Start MuMu", tone="success", id="connection_start_mumu")
+                yield AppButton("Retry connection", tone="primary", id="connection_retry")
+                yield AppButton("Got it", tone="neutral", id="notice_close")
 
     def on_mount(self) -> None:
         self._retry_started: float | None = None
+        self.set_class(self.app.size.height <= 22, "compact")
         self.set_interval(1, self._update_retry_time)
 
     def on_resize(self, event) -> None:
         # Allow room for the longest label and equal-width buttons inside the card.
         self.set_class(event.size.width < 68, "narrow")
+        self.set_class(event.size.height <= 22, "compact")
 
     def _update_retry_time(self) -> None:
         if self._retry_started is not None:
@@ -943,201 +984,156 @@ class GoogleAITUI(App[None]):
         ("r", "run_selected", "Run"),
         ("q", "quit_safely", "Quit"),
     ]
-    CSS = """
-    Screen { background: #0b1924; color: #e7eef6; }
-    DashboardHeader, #dashboard_footer { background: #10222f; height: 1; padding: 0 1; }
+    CSS = COMPONENT_CSS + """
+    Screen { background: #0a0f17; color: #edf4fb; }
+    DashboardHeader, #dashboard_footer { background: #0e1722; height: 1; padding: 0 1; }
     #dashboard_info { width: 1fr; height: 1; }
-    #dashboard_title { width: 1fr; text-style: bold; text-wrap: nowrap; }
-    #local_clock { width: auto; color: #b5c6d4; margin-right: 2; text-wrap: nowrap; }
-    #play_subscriptions, #footer_support Link { width: auto; color: #59e2ee; text-style: underline; }
+    #brand_group { width: 1fr; height: 1; }
+    #brand_mark { width: auto; color: #38bdf8; text-style: bold; margin-right: 1; }
+    #dashboard_title { width: 1fr; color: #f1f6fb; text-style: bold; text-wrap: nowrap; }
+    #local_clock { width: auto; color: #8fa8c2; margin-right: 2; text-wrap: nowrap; }
+    #play_subscriptions, #footer_support Link { width: auto; color: #38bdf8; text-style: underline; }
     #dashboard_footer { dock: bottom; }
     #footer_actions { width: 1fr; height: 1; }
-    #footer_support { width: auto; height: 1; align-horizontal: right; }
-    #support_label { width: auto; }
+    #footer_support { width: auto; height: 1; align-horizontal: right; color: #8fa8c2; }
+    #support_label { width: auto; color: #68829b; }
     #support_label, #announcements_link { margin-right: 1; }
-    #dashboard_footer Button {
-        width: auto; min-width: 0; height: 1; min-height: 1; margin-right: 1;
-        border: none; background: #10222f; color: #d6e5f0;
-    }
-    #dashboard_footer #exit { margin-right: 0; }
-    #dashboard_footer #debug.active { color: #59e2ee; text-style: bold; }
-    #dashboard_footer Button:focus, #dashboard_footer Button:hover { color: #59e2ee; }
+    #dashboard_footer #exit { margin-right: 0; background: #231922; color: #fca5a5; }
+    #dashboard_footer #debug.active { background: #0d364d; color: #38bdf8; text-style: bold; }
+    #dashboard_footer #footer_run { background: #112a3d; color: #7dd3fc; text-style: bold; }
+    #dashboard_footer #exit:focus, #dashboard_footer #exit:hover { background: #3a1f28; color: #ffffff; }
     #screen { height: 1fr; min-height: 0; padding: 0 1; }
-    #screen .group_panel Button, #choose_account { border: round #557287; background: #10222f; }
-    #screen .group_panel Button.-primary { border: round #499be9; background: #086ccd; color: #f4fbff; }
-    #details { height: 3; margin-bottom: 1; }
-    #device, #account {
-        width: 1fr; height: 3; background: #12263d;
-        border: round #295a7e; padding: 0 1;
-        text-wrap: nowrap; text-overflow: ellipsis;
-    }
-    #device.tone-ok, #account.tone-ok { border: round #2f8c68; color: #b7f5d8; }
-    #device.tone-warn, #account.tone-warn { border: round #b88732; color: #ffe09a; }
-    #device.tone-err, #account.tone-err { border: round #b34b4b; color: #ffb3b3; }
+    #details { height: 3; margin: 1 0 0 0; }
     #account { margin-left: 1; }
+    #choose_account { width: 18; min-width: 18; margin: 0 0 0 1; }
     #content { height: 1fr; min-height: 0; }
     #results { width: 100%; height: 1fr; min-height: 0; overflow-y: auto; scrollbar-size: 1 1; }
-    #group_tabs, .action_row, #progress, #status_header, #live_step, #step_controls, #pro_controls { height: auto; }
-    #group_tabs Button { background: #0f2030; color: #9db4c7; border-bottom: solid #243c4d; }
-    #group_tabs Button:hover { background: #152b3f; color: #d8eaf8; }
-    #group_tabs Button.active-tab { background: #173c57; border-bottom: solid #59e2ee; color: #ffffff; text-style: bold; }
-    #group_tabs Button:focus { text-style: bold; }
-    #group_tabs Button, .action_row Button {
-        width: 1fr; min-width: 0; height: 3; margin: 0 1 0 0;
-    }
-    #group_tabs #tab_pro, .action_row Button:last-of-type { margin-right: 0; }
-    .group_panel {
-        height: auto; border: round #557287; background: #10222f;
-        padding: 0 1; margin-bottom: 1;
-    }
+    .group_panel { margin-bottom: 1; }
+    #settings_group { border: round #244b41; border-title-color: #34d399; }
+    #pro_group { border: round #244a6b; border-title-color: #38bdf8; }
+    #welcome_panel { border: round #4d3b1e; border-title-color: #fbbf24; }
     #welcome_panel, #pro_group { display: none; }
     .workflow-step { display: none; }
-    #progress { margin-bottom: 1; border: round #557287; }
-    #progress Static { width: 1fr; height: 1; content-align: center middle; color: #aabfd0; }
-    #progress .running { background: #103b43; color: #59e2ee; text-style: bold; }
-    #progress .verified { color: #a0e5ca; }
-    #stack_pro_step { width: 18; min-width: 0; height: 3; margin-left: 1; }
-    #stage_pro, #stage_ultra_direct { height: 1; color: #aabfd0; }
-    #stack_pro_label { width: 1fr; height: 3; border: round #557287; padding: 0 1; }
-    #history { display: none; }
-    #history_toggle { width: auto; min-width: 0; height: 1; min-height: 1; padding: 0; border: none;
-                      color: #59e2ee; background: #10222f; text-style: underline; }
-    #status_header .section, #active_step { width: 1fr; }
-    #status_header .section { margin: 0; text-style: bold; }
-    #live_step { display: none; background: #103b43; color: #59e2ee; padding: 0 1; text-style: bold; }
-    #elapsed { width: auto; }
+    #progress { margin-bottom: 1; border: none; background: #0c131d; height: 1; }
+    #progress Static { width: 1fr; height: 1; content-align: center middle; color: #68829b; }
+    #progress .running { background: #123347; color: #38bdf8; text-style: bold; }
+    #progress .verified { background: #0f2520; color: #34d399; text-style: bold; }
+    #settings_banner_prefix { width: auto; color: #7dd3fc; text-wrap: nowrap; }
+    #update_status { width: 1fr; height: auto; color: #cbd9e6; }
+    #pro_meta_hint { text-align: right; color: #68829b; }
+    #history { display: none; background: #0c131d; border: round #1f3348; padding: 0 1; margin-top: 1; color: #9cb3c9; }
+    #history_toggle { width: auto; }
+    #status_header { margin-top: 0; height: auto; }
+    #status_spacer { width: 1fr; height: 1; }
+    #active_step { width: 1fr; }
+    #live_step { display: none; width: 100%; height: auto; text-style: bold; margin-top: 1; }
+    #elapsed { width: auto; color: #7dd3fc; }
+    #activity { color: #7dd3fc; display: none; margin-top: 1; }
     #state, #message, #activity { height: auto; }
-    #settings_group #reload {
-        width: auto; min-width: 0; height: 1; border: none;
-        color: #59e2ee; text-style: underline;
-    }
-    #update_row { height: auto; }
-    #update_status { width: 1fr; height: auto; margin-left: 1; color: #b5c6d4; }
+    #reload, #settings_start_mumu, #upgrade_existing { width: auto; padding: 0 1; }
+    #welcome_panel #advanced_toggle { display: block; width: 24; min-width: 24; }
     #review_step2 { display: none; }
-    #settings_group #quickstart { width: 25; }
-    #settings_environment { width: 17; }
-    #settings_group #diagnose { width: 21; }
     #nav_home, #nav_quick, #advanced, #sequence, #run_all { display: none; }
-    #choose_account { width: 18; min-width: 18; height: 3; margin: 0 0 0 1; }
     #quickstart.checking:disabled, #run.checking:disabled {
-        background: #123b31; color: #e5fff2; text-style: bold;
+        border: round #34d399; background: #0c3b2e; color: #a7f3d0; text-style: bold;
         text-opacity: 1; opacity: 1;
     }
-    #ultra_direct_row { height: auto; }
-    #ultra_checkout { width: 18; min-width: 0; height: 3; margin-left: 1; }
     #welcome_panel #ultra_scan_stop, #pro_group #pro_scan_stop {
-        display: none; width: 18; min-width: 0; height: 3; margin-left: 1;
-        border: round #f29d49; background: #9c4a12; color: #fff8ea; text-style: bold;
-    }
-    #welcome_panel #ultra_scan_stop:hover, #welcome_panel #ultra_scan_stop:focus,
-    #pro_group #pro_scan_stop:hover, #pro_group #pro_scan_stop:focus {
-        border: round #ffd089; background: #b85816; color: #ffffff;
+        display: none; width: 18; margin-left: 1;
     }
     #ultra_product { width: 1fr; margin: 0; }
-    #ultra_product > SelectCurrent { border: round #3d5a73; background: #10222f; padding: 0 1; }
-    #ultra_product:focus > SelectCurrent { border: round #59e2ee; }
-    #ultra_warning { height: auto; background: #2b2113; color: #ffd479; padding: 0 1; margin-bottom: 1; }
-    #ultra_method_row { height: 1; margin-bottom: 1; }
-    #welcome_panel #upgrade_existing {
-        width: auto; min-width: 0; height: 1; min-height: 1; margin-left: 1;
-        border: none; padding: 0 1; background: #16324a; color: #7ae9f5;
-    }
-    #welcome_panel #advanced_toggle {
-        display: block; width: 24; min-width: 24; height: 1; min-height: 1;
-        border: none; padding: 0 1; background: #16324a; color: #7ae9f5;
-    }
-    #welcome_panel #upgrade_existing:hover, #welcome_panel #upgrade_existing:focus,
-    #welcome_panel #advanced_toggle:hover, #welcome_panel #advanced_toggle:focus {
-        background: #1f4666; color: #ffffff; text-style: bold;
-    }
+    #ultra_product > SelectCurrent { border: round #25384f; background: #0c131d; padding: 0 1; }
+    #ultra_product:focus > SelectCurrent { border: round #38bdf8; }
     #progress { display: none; }
-    #refresh_offers { display: none; width: 100%; height: 3; }
-    #workflow_actions { display: none; height: auto; }
-    #status_panel { min-height: 8; overflow-y: auto; scrollbar-size: 1 1; }
+    #refresh_offers { display: none; width: 100%; }
+    #workflow_actions { display: none; height: auto; margin-top: 1; }
 
-    #welcome { display: none; color: #91e3ff; text-style: bold; height: 1; }
+    #welcome { display: none; color: #38bdf8; text-style: bold; height: 1; }
     #quick_hint { display: none; }
     #read_only { display: none; }
-    #workflow_actions { height: auto; }
     #form_row { width: 1fr; height: auto; }
     .field { width: 1fr; min-width: 12; height: auto; }
-    #advanced_label { display: none; }
-    #advanced_label {
-        color: #8edff1; text-style: bold; height: 1; margin: 0 0 1 0;
-    }
+    #advanced_label { display: none; color: #7dd3fc; text-style: bold; height: 1; margin: 0 0 1 0; }
     #step { width: 100%; margin: 0; }
-    #run_row { width: 18; height: auto; margin-left: 1; }
-    #run { width: 100%; min-width: 0; height: 3; margin: 0; content-align: center middle; }
-    #ultra_stop { display: none; width: 100%; min-width: 0; height: 3; margin: 0; }
-    #run_row.stopping { width: 24; }
+    #step > SelectCurrent { border: round #25384f; background: #0c131d; padding: 0 1; }
+    #step:focus > SelectCurrent { border: round #38bdf8; }
+    #step_controls { height: auto; }
+    #run_row { width: 25; height: auto; margin-left: 1; }
+    #run, #ultra_stop { width: 100%; margin: 0; }
+    #ultra_stop { display: none; }
+    #run_row.stopping { width: 25; }
     Screen.ultra-running #mode_hint { display: none; }
-    #mode_hint {
-        width: 1fr; height: auto; color: #a5c8df;
-        padding: 0;
-    }
-    #next, #stop { display: none; width: 100%; height: 3; margin-top: 1; }
-    #stop {
-        border: round #f29d49; background: #8c4211; color: #fff8ea; text-style: bold;
-    }
-    #stop:hover, #stop:focus { border: round #ffd089; background: #a85016; color: #ffffff; }
-    #stop:disabled { border: round #557287; background: #10222f; color: #8da3b5; text-style: none; }
+    #mode_hint { width: 1fr; height: auto; color: #8fa8c2; padding: 0; }
+    #next, #stop { display: none; width: 100%; margin-top: 1; }
     #status_panel {
-        height: 1fr; min-height: 8; border: round #4f6f87;
-        background: #10222f; padding: 0 1;
+        height: 1fr; min-height: 5; border: round #25384f;
+        border-title-color: #7dd3fc; padding: 0 2;
+        overflow-y: auto; scrollbar-size: 1 1;
     }
-    #state { color: #f2f9ff; text-style: bold; margin-top: 1; }
-    #state.tone-ok { color: #7ef0b8; }
-    #state.tone-warn { color: #ffd479; }
-    #state.tone-err { color: #ff8e8e; }
-    #message { color: #c5ddee; }
-    #step_result { color: #8cdfbb; height: auto; }
-    #offers_title { display: none; color: #8edff1; text-style: bold; margin-top: 1; }
+    #state { color: #f1f6fb; text-style: bold; margin-top: 0; }
+    #state.tone-ok { color: #34d399; }
+    #state.tone-warn { color: #fbbf24; }
+    #state.tone-err { color: #f87171; }
+    #message { display: none; color: #cbd9e6; }
+    #step_result { display: none; color: #6ee7b7; height: auto; margin-top: 1; }
+    #idle_guide { height: auto; margin-top: 1; }
+    #idle_summary { display: none; margin-top: 1; color: #9cb3c9; }
+    #guide_safety { margin-left: 1; }
+    #offers_title { display: none; color: #38bdf8; text-style: bold; margin-top: 1; }
     #offer_view {
         display: none; height: 8; min-height: 4; margin-top: 1;
-        border: round #285a80; background: #081a2d;
+        border: round #1f3348; background: #0c131d;
     }
-    #elapsed, #activity { color: #95c4dd; }
-    #activity { display: none; }
+    #activity { display: none; margin-top: 1; }
     #debug_log {
-        display: none; height: 7;
-        border: round #294b67; background: #071528;
+        display: none; height: 7; margin-bottom: 1;
+        border: round #1f3348; background: #0c131d;
     }
-    #manual { display: none; width: 100%; height: 3; }
+    #manual { display: none; width: 100%; }
     #hint { display: none; }
     Screen.compact #hint { display: none; }
-    Screen.compact #details { height: 1; }
-    Screen.compact #device, Screen.compact #account { height: 1; border: none; }
-    Screen.compact #choose_account { height: 1; min-height: 1; border: none; padding: 0; }
+    Screen.compact #idle_guide, Screen.compact #idle_summary { display: none; }
+    Screen.compact #details { height: 1; margin: 0; }
+    Screen.compact .ep-info-card { height: 1; border: none; border-left: thick #25384f; }
+    Screen.compact .ep-info-card.tone-ok { border-left: thick #34d399; }
+    Screen.compact .ep-info-card.tone-warn { border-left: thick #fbbf24; }
+    Screen.compact .ep-info-card.tone-err { border-left: thick #f87171; }
+    Screen.compact .ep-btn--compact-inline {
+        height: 1; min-height: 1; border: none; padding: 0 1;
+    }
+    Screen.compact .ep-badge--aligned { margin: 0; }
+    Screen.compact .ep-meta-text { margin: 0 0 0 1; }
+    Screen.compact .ep-slot-footer { min-height: 1; margin-top: 0; }
     Screen.compact #quick_hint, Screen.compact #read_only { display: none; }
-    Screen.compact #debug_log { height: 5; }
-    Screen.compact #settings_group .workflow-step { display: none; }
-    Screen.compact #welcome_panel .workflow-step { display: none; }
+    Screen.compact #debug_log { height: 5; margin-bottom: 0; }
+    Screen.compact #settings_group .workflow-step,
+    Screen.compact #welcome_panel .workflow-step,
     Screen.compact #welcome, Screen.compact #review_step2,
     Screen.compact #mode_hint { display: none; }
-    Screen.compact .group_panel { max-height: 9; overflow-y: auto; }
-    Screen.compact #settings_group .action_row Button {
-        height: 1; min-height: 1; border: none; padding: 0;
+    Screen.compact .group_panel { max-height: 9; overflow-y: auto; padding: 0 1; margin-bottom: 0; }
+    Screen.compact .ep-tabs { margin: 1 0 0 0; }
+    Screen.tiny .ep-slot-cta { width: 17; min-width: 17; }
+    Screen.tiny #settings_banner_prefix, Screen.tiny #stage_settings, Screen.tiny #pro_meta_hint { display: none; }
+    Screen.tiny #settings_actions {
+        width: 100%; height: auto; layout: grid; grid-size: 2; grid-gutter: 0 1;
     }
-    Screen.compact #settings_group #quickstart { height: 3; }
-    Screen.tiny #settings_group #quickstart { width: 2fr; }
-    Screen.tiny #settings_group .action_row Button { width: 1fr; }
-    Screen.compact #status_panel { height: 1fr; min-height: 5; }
-    Screen.compact #status_panel .section, Screen.compact #state { margin: 0; }
-    Screen.compact #ultra_warning { padding: 0 1; margin-bottom: 0; }
-    Screen.compact #ultra_method_row { margin-bottom: 0; }
+    Screen.tiny #settings_actions .ep-btn { width: 100%; margin-left: 0; }
+    Screen.compact #status_panel { height: 1fr; min-height: 5; padding: 0 1; }
+    Screen.compact #status_header { height: 1; margin-bottom: 0; }
+    Screen.compact #status_panel .section, Screen.compact #state, Screen.compact #step_result, Screen.compact #activity, Screen.compact #live_step { margin: 0; }
     Screen.compact #progress { border: none; margin: 0; }
     Screen.compact #workflow_actions { margin-top: 0; padding-top: 0; border-top: none; }
     Screen.compact #advanced_label { margin-bottom: 0; }
-    Screen.compact #group_tabs Button { height: 2; min-height: 2; }
     Screen.compact #mode_hint { padding: 0; }
-    Screen.compact #quickstart { height: 3; }
-    Screen.tiny #ultra_checkout, Screen.tiny #welcome_panel #ultra_scan_stop, Screen.tiny #stack_pro_step, Screen.tiny #pro_group #pro_scan_stop { width: 17; }
+    Screen.tiny #ultra_scan_stop, Screen.tiny #pro_scan_stop { width: 17; }
+    Screen.tiny #run_row { width: 17; }
     Screen.narrow #form_row { layout: vertical; }
     Screen.stacked-header DashboardHeader { layout: vertical; height: 2; align: right top; }
     Screen.stacked-header #dashboard_info { width: 100%; }
     Screen.stacked-header #local_clock { margin-right: 0; }
     Screen.stacked-title DashboardHeader { height: 3; }
     Screen.stacked-title #dashboard_info { layout: vertical; height: 2; }
+    Screen.stacked-title #brand_group { width: 100%; }
     Screen.stacked-title #dashboard_title { width: 100%; }
     Screen.stacked-footer #dashboard_footer { layout: vertical; height: 2; }
     Screen.stacked-footer #footer_actions, Screen.stacked-footer #footer_support { width: 100%; }
@@ -1210,50 +1206,82 @@ class GoogleAITUI(App[None]):
         yield DashboardHeader(self.title)
         with Vertical(id="screen"):
             with Horizontal(id="details"):
-                yield Static("Device  •  Auto-detect", id="device")
-                yield Static("Account  •  Not checked", id="account")
-                yield Button("Choose account", id="choose_account")
-            with Horizontal(id="group_tabs"):
-                yield Button("Settings", id="tab_settings", classes="active-tab")
-                yield Button("Ultra", id="tab_ultra")
-                yield Button("Pro", id="tab_pro")
+                yield StatusCard("Device  •  Auto-detect", id="device")
+                yield StatusCard("Account  •  Not checked", id="account")
+                yield AppButton("Choose account", tone="neutral", compact_inline=True, id="choose_account")
+            with SegmentedTabs(id="group_tabs"):
+                yield TabButton("Settings", active=True, id="tab_settings")
+                yield TabButton("Pro", id="tab_pro")
+                yield TabButton("Ultra", last=True, id="tab_ultra")
             with Vertical(id="content"):
                 with Vertical(id="results"):
                     yield TechnicalLog(id="debug_log", wrap=True, highlight=False, markup=False)
-                    with Vertical(id="settings_group", classes="group_panel"):
-                        with Horizontal(classes="action_row"):
-                            yield Button("Check Device & Offers", id="quickstart", variant="primary")
-                            yield Button("Environment", id="settings_environment")
-                            yield Button("Diagnose Android", id="diagnose")
-                        with Horizontal(id="update_row"):
-                            yield Button("Reload", id="reload")
+                    with PanelCard(panel_title="Settings", id="settings_group", classes="group_panel"):
+                        with Horizontal(id="settings_top", classes="ep-slot-top"):
+                            yield Static(
+                                "[b]Device check & diagnostics[/b]\n"
+                                "[#8fa8c2]Inspect ADB connection, MuMu & list read-only Pro offers[/]",
+                                id="settings_lead", classes="ep-slot-lead",
+                            )
+                            yield AppButton("Check Device & Offers", tone="primary", id="quickstart", classes="ep-slot-cta")
+                        with Horizontal(id="settings_banner", classes="ep-callout ep-callout--info ep-slot-banner"):
+                            yield Static(
+                                "ℹ Read-only check · " if (self.startup_probe and self.build.commit) else "ℹ Read-only setup & Pro offer check",
+                                id="settings_banner_prefix", markup=False,
+                            )
                             yield self.update_status
+                        with Horizontal(id="settings_footer", classes="ep-slot-footer"):
+                            yield StatusBadge("Setup · Ready", aligned=True, id="stage_settings")
+                            with Horizontal(id="settings_actions", classes="ep-slot-actions"):
+                                yield AppButton("Environment", tone="neutral", compact_inline=True, id="settings_environment")
+                                yield AppButton("Diagnose Android", tone="neutral", compact_inline=True, id="diagnose")
+                                if self.windows_mode:
+                                    yield AppButton("Start MuMu", tone="success", compact_inline=True, id="settings_start_mumu")
+                                yield AppButton("Reload", tone="neutral", compact_inline=True, id="reload")
                         for stage in STAGES[:2]:
                             yield Static(f"○  {stage.number}. {stage.label}",
                                          id=f"stage_{stage.number}", classes="workflow-step")
-                    with Vertical(id="welcome_panel", classes="group_panel"):
+                    with PanelCard(panel_title="Pro", id="pro_group", classes="group_panel"):
+                        with Horizontal(id="pro_controls", classes="ep-slot-top"):
+                            yield Static(
+                                "[b]Scan and review Pro offers[/b]\n"
+                                "[#8fa8c2]Scans 19 Pro SKUs ($0 first phase) · Opens review before checkout[/]",
+                                id="stack_pro_label", classes="ep-slot-lead",
+                            )
+                            yield AppButton("Run this step", tone="primary", id="stack_pro_step", classes="ep-slot-cta")
+                            yield AppButton("Stop scan", tone="warning", id="pro_scan_stop")
+                        yield AlertBanner(
+                            "✓ Safe preview first · Review $0 trial SKUs before opening Google Play checkout.",
+                            tone="ok", id="pro_notice", classes="ep-slot-banner", markup=False,
+                        )
+                        with Horizontal(id="pro_meta_row", classes="ep-slot-footer"):
+                            yield StatusBadge("Pro · Ready", aligned=True, id="stage_pro")
+                            yield Static("No checkout runs until Continue", id="pro_meta_hint", classes="ep-meta-text")
+                    with PanelCard(panel_title="Ultra", id="welcome_panel", classes="group_panel"):
                         yield Static("ULTRA", id="welcome")
                         yield Static("Choose a step to manage Ultra on the selected Play account.", id="quick_hint")
-                        with Horizontal(id="ultra_method_row"):
-                            yield Button("Legacy steps  +", id="advanced_toggle")
-                            yield Button("Upgrade existing Pro", id="upgrade_existing")
-                        yield Static("Paid Ultra · Full price may be charged. Refunds are not guaranteed.", id="ultra_warning", markup=False)
-                        with Horizontal(id="ultra_direct_row"):
+                        with Horizontal(id="ultra_direct_row", classes="ep-slot-top"):
                             yield Select(
                                 [(display_plan_name(sku), sku) for sku in ULTRA_LABELS],
                                 value=ULTRA,
                                 allow_blank=False,
                                 id="ultra_product",
                             )
-                            yield Button("Run this step", id="ultra_checkout", variant="primary")
-                            yield Button("Stop scan", id="ultra_scan_stop", variant="warning")
-                        yield Static("Ultra · Ready", id="stage_ultra_direct")
+                            yield AppButton("Run this step", tone="primary", id="ultra_checkout", classes="ep-slot-cta")
+                            yield AppButton("Stop scan", tone="warning", id="ultra_scan_stop")
+                        yield AlertBanner("▲ Paid Ultra · Full price may be charged. Refunds are not guaranteed.",
+                                          tone="warn", id="ultra_warning", classes="ep-slot-banner", markup=False)
+                        with Horizontal(id="ultra_meta_row", classes="ep-slot-footer"):
+                            yield StatusBadge("Ultra · Ready", aligned=True, id="stage_ultra_direct")
+                            with Horizontal(id="ultra_method_row", classes="ep-slot-actions"):
+                                yield AppButton("Upgrade existing Pro", tone="neutral", compact_inline=True, id="upgrade_existing")
+                                yield AppButton("Legacy steps  +", tone="neutral", compact_inline=True, id="advanced_toggle")
                         with Horizontal(id="progress"):
                             for stage in STAGES[2:]:
                                 yield Static(f"○  {stage.number - 1} · Pending", id=f"stage_{stage.number}")
-                        yield Button("Run Ultra Step 1", id="review_step2", variant="primary")
+                        yield AppButton("Run Ultra Step 1", tone="primary", id="review_step2")
                         with Vertical(id="workflow_actions"):
-                            yield Button("Check Device & Offers — Step 1", id="refresh_offers", variant="success")
+                            yield AppButton("Check Device & Offers — Step 1", tone="success", id="refresh_offers")
                             with Horizontal(id="step_controls"):
                                 with Horizontal(id="form_row"):
                                     with Vertical(classes="field", id="step_field"):
@@ -1263,42 +1291,51 @@ class GoogleAITUI(App[None]):
                                              for stage in STAGES[2:]],
                                             value=max(2, self.initial_step), id="step", allow_blank=False)
                                 with Horizontal(id="run_row"):
-                                    yield Button("Run this step", id="run", variant="primary")
-                                    yield Button("Stop after this step", id="ultra_stop", variant="primary")
+                                    yield AppButton("Run this step", tone="primary", id="run")
+                                    yield AppButton("Stop after this step", tone="primary", id="ultra_stop")
                             yield Static("Confirm each paid step before checkout.", id="mode_hint")
-                            yield Button("Run sequence from step", id="sequence")
-                            yield Button("Run all", id="run_all")
+                            yield AppButton("Run sequence from step", tone="neutral", id="sequence")
+                            yield AppButton("Run all", tone="neutral", id="run_all")
                             yield Static("Ultra Steps 1–3 can open checkout and require confirmation.", id="read_only")
-                    with Vertical(id="pro_group", classes="group_panel"):
-                        with Horizontal(id="pro_controls"):
-                            yield Static("Scan and review Pro offers", id="stack_pro_label")
-                            yield Button("Run this step", id="stack_pro_step", variant="primary")
-                            yield Button("Stop scan", id="pro_scan_stop", variant="warning")
-                        yield Static("Pro · Ready", id="stage_pro")
-                    with Vertical(id="status_panel"):
+                    with PanelCard(panel_title="Live Status", id="status_panel"):
                         with Horizontal(id="status_header"):
-                            yield Static("Live Status", classes="section")
-                            yield Button("Activity history", id="history_toggle")
-                        with Horizontal(id="live_step"):
+                            yield StatusBadge("○ STANDBY", aligned=True, id="status_badge")
+                            yield Static("", id="status_spacer")
+                            yield AppButton("Activity history", tone="neutral", compact_inline=True, id="history_toggle")
+                        with Horizontal(id="live_step", classes="ep-callout ep-callout--info"):
                             yield Static("", id="active_step")
                             yield Static("00:00", id="elapsed")
-                        yield Button("Stop after current step", id="stop", disabled=True)
-                        yield Button("Verified in Google Play → Next", id="next", disabled=True)
+                        yield AppButton("Stop after current step", tone="danger", id="stop", disabled=True)
+                        yield AppButton("Verified in Google Play → Next", tone="success", id="next", disabled=True)
                         yield Static("", id="activity")
                         yield Static("Ready", id="state")
                         yield Static("", id="message")
                         yield Static("", id="step_result")
+                        with Horizontal(id="idle_guide"):
+                            yield GuideCard(
+                                "[b #38bdf8]SAFE WORKFLOW[/]\n"
+                                "1. Check Device & Offers · 2. Choose account\n"
+                                "3. Review Pro or Ultra offers before checkout",
+                                id="guide_workflow",
+                            )
+                            yield GuideCard(
+                                "[b #fbbf24]BILLING SAFETY & KEYS[/]\n"
+                                "Never auto-taps Subscribe · Confirm charges in Play\n"
+                                "[b]D[/] Debug  ·  [b]R[/] Run active tab  ·  [b]Q[/] Quit",
+                                id="guide_safety",
+                            )
+                        yield Static("", id="idle_summary", classes="ep-callout ep-callout--info", markup=False)
                         yield Static("", id="history", markup=False)
                         yield Static("SUPPORTED OFFERS · FIRST PHASE ONLY", id="offers_title")
-                        yield RichLog(id="offer_view", wrap=True, highlight=False, markup=False)
-                        yield Button("Completed action on Android", id="manual", disabled=True)
+                        yield RichLog(id="offer_view", wrap=True, highlight=False, markup=False, auto_scroll=False)
+                        yield AppButton("Completed action on Android", tone="neutral", id="manual", disabled=True)
                         yield Static("Review Google Play pricing and renewal terms "
                                      "before each checkout.", id="hint")
         with Horizontal(id="dashboard_footer"):
             with Horizontal(id="footer_actions"):
-                yield Button("D Debug", id="debug", tooltip="Show or hide the execution log")
-                yield Button("R Run", id="footer_run")
-                yield Button("Q Quit", id="exit")
+                yield FooterKeyButton("D Debug", id="debug", tooltip="Show or hide the execution log")
+                yield FooterKeyButton("R Run", id="footer_run")
+                yield FooterKeyButton("Q Quit", id="exit")
             with Horizontal(id="footer_support"):
                 yield Static("Support:", id="support_label")
                 yield Link("Announcements", url="https://t.me/eplus_news",
@@ -1314,18 +1351,24 @@ class GoogleAITUI(App[None]):
         self.screen.set_class(event.size.width < 78 + extra_version_width, "stacked-header")
         self.screen.set_class(event.size.width < 57 + extra_version_width, "stacked-title")
         self.screen.set_class(event.size.width < 67, "stacked-footer")
+        self._sync_status_chrome()
 
     @on(Button.Pressed, "#group_tabs Button")
     def group_pressed(self, event: Button.Pressed) -> None:
         self._show_group(event.button.id.removeprefix("tab_"))
 
     def _show_group(self, group: str) -> None:
+        titles = {"settings": "Settings", "ultra": "Ultra", "pro": "Pro"}
         for name, panel in (("settings", "settings_group"), ("ultra", "welcome_panel"), ("pro", "pro_group")):
-            self.query_one(f"#{panel}").display = group == name
-            self.query_one(f"#tab_{name}", Button).set_class(group == name, "active-tab")
+            active = group == name
+            self.query_one(f"#{panel}").display = active
+            tab = self.query_one(f"#tab_{name}", Button)
+            tab.set_class(active, "active-tab")
+            tab.label = f"▸ {titles[name]}" if active else titles[name]
         if group == "ultra" and (self.show_advanced or self.start_sequence) and not self.advanced_visible:
             self.advanced_pressed()
         self._sync_stop_button()
+        self._sync_status_chrome()
         self.query_one("#results").scroll_home(animate=False)
 
     @on(Button.Pressed, "#settings_environment")
@@ -1356,11 +1399,21 @@ class GoogleAITUI(App[None]):
         except OSError:
             self.notify("Could not reload toolkit. Close and reopen it.", severity="error")
 
+    @on(Button.Pressed, "#settings_start_mumu")
+    def settings_start_mumu_pressed(self) -> None:
+        if self.busy or self._diagnosing or self._accounts_loading or not self.windows_mode:
+            return
+        self.push_screen(ConnectionNotice(
+            "Android connection",
+            "Choose Start MuMu to launch your existing MuMu instance, or Retry connection to re-check ADB.",
+        ))
+
     @on(Button.Pressed, "#history_toggle")
     def toggle_activity_history(self) -> None:
         history = self.query_one("#history", Static)
         history.display = not history.display
         self.query_one("#history_toggle", Button).label = "Hide history" if history.display else "Activity history"
+        self._sync_status_chrome()
         if history.display:
             self.call_after_refresh(history.scroll_visible)
 
@@ -1371,6 +1424,8 @@ class GoogleAITUI(App[None]):
         self._accounts_loading = True
         self.query_one("#review_step2", Button).disabled = True
         self.query_one("#choose_account", Button).disabled = True
+        if len(self.query("#settings_start_mumu")):
+            self.query_one("#settings_start_mumu", Button).disabled = True
         self._set_status("Reading Android accounts...")
         self._set_message("Looking for accounts on the connected device. "
                           "This does not open checkout or change the active Play Store account.")
@@ -1657,9 +1712,12 @@ class GoogleAITUI(App[None]):
         self._offer_ready_device = None
         self.query_one("#quickstart", Button).label = "Check Device & Offers"
         self._diagnosing = True
+        self._set_settings_state("Checking")
         self.query_one("#diagnose", Button).disabled = True
         self.query_one("#review_step2", Button).disabled = True
         self.query_one("#quickstart", Button).disabled = True
+        if len(self.query("#settings_start_mumu")):
+            self.query_one("#settings_start_mumu", Button).disabled = True
         self.query_one("#quickstart", Button).display = True
         self.query_one("#next", Button).display = False
         self.query_one("#next", Button).disabled = True
@@ -1691,12 +1749,18 @@ class GoogleAITUI(App[None]):
         self.query_one("#sequence", Button).disabled = False
         self._set_status(diagnosis.headline)
         self._set_message(diagnosis.guidance)
+        self._set_settings_state("Failed" if diagnosis.status == "error" else "Completed")
         self.query_one("#step_result", Static).update("\n".join(diagnosis.details))
         self.query_one("#offers_title", Static).display = False
         self.query_one("#offer_view", RichLog).display = False
         self._update_run_mode()
+        self._sync_status_chrome()
 
     def on_mount(self) -> None:
+        self.query_one("#settings_group").border_title = "Settings"
+        self.query_one("#welcome_panel").border_title = "Ultra"
+        self.query_one("#pro_group").border_title = "Pro"
+        self.query_one("#status_panel").border_title = "Live Status"
         self._render_history(latest_history(self.repo),
                              "Previous run · choose the intended Play account" if self.windows_mode
                              else "Previous run · select an account and run Step 1 to verify")
@@ -1718,15 +1782,24 @@ class GoogleAITUI(App[None]):
         self._sync_debug_title()
         if self.start_sequence or self.show_advanced:
             self._show_group("ultra")
-        elif self.initial_tab != "settings":
+        else:
             self._show_group(self.initial_tab)
         self._update_run_mode()
+        self._sync_status_chrome()
         if self.startup_probe:
             self._poll_connection(startup=True)
             if self.build.commit:
                 self._check_update()
             else:
-                self.update_status.update("Update status unavailable for this build")
+                self._set_update_text("Update status unavailable for this build")
+
+    def _set_update_text(self, message: str) -> None:
+        self.update_status.update(message)
+        prefix = self.query("#settings_banner_prefix")
+        if len(prefix):
+            prefix.first().update(
+                "ℹ Read-only check · " if message else "ℹ Read-only setup & Pro offer check"
+            )
 
     @work(thread=True, exclusive=True, group="toolkit-update")
     def _check_update(self) -> None:
@@ -1737,7 +1810,7 @@ class GoogleAITUI(App[None]):
             pass  # The dashboard closed while the check was running.
 
     def _show_update(self, result: UpdateStatus) -> None:
-        self.update_status.update(result.message)
+        self._set_update_text(result.message)
         if result.notice:
             self.notify(result.message, title="Toolkit update")
 
@@ -1793,6 +1866,7 @@ class GoogleAITUI(App[None]):
             card = self.query_one("#device", Static)
             card.update("Device  •  Not connected")
             self._set_tone(card, "err")
+        self._sync_status_chrome()
         # Compare against the device Step 1 actually checked, not the older
         # idle observation. ADB polling alone never enables paid steps.
         checked_device_missing = self._offer_check_ready and (
@@ -1889,6 +1963,10 @@ class GoogleAITUI(App[None]):
             self.query_one("#review_step2", Button).disabled = (
                 self.busy or self._diagnosing or self._accounts_loading
             )
+        if len(self.query("#settings_start_mumu")):
+            self.query_one("#settings_start_mumu", Button).disabled = (
+                self.busy or self._diagnosing or self._accounts_loading
+            )
         if self.busy or self._diagnosing:
             for control in ("#step", "#run", "#sequence"):
                 if len(self.query(control)):
@@ -1963,16 +2041,20 @@ class GoogleAITUI(App[None]):
                 node.update(f"{marker}  {label}")
 
     def _set_message(self, value: str) -> None:
-        self.query_one("#message", Static).update(value)
+        msg = self.query_one("#message", Static)
+        msg.update(value)
+        msg.display = bool(value)
+        self._sync_status_chrome()
 
     def _set_activity(self, value: str) -> None:
         activity = self.query_one("#activity", Static)
         activity.update(value)
         activity.display = bool(value)
+        self._sync_status_chrome()
 
     @staticmethod
     def _set_tone(widget, tone: str) -> None:
-        for name in ("ok", "warn", "err"):
+        for name in ("ok", "warn", "err", "info"):
             widget.set_class(tone == name, f"tone-{name}")
 
     @staticmethod
@@ -1993,11 +2075,99 @@ class GoogleAITUI(App[None]):
             return "ok"
         return ""
 
+    def _set_settings_state(self, state: str) -> None:
+        nodes = self.query("#stage_settings")
+        if not len(nodes):
+            return
+        badge = nodes.first()
+        badge.update(f"Setup · {state}")
+        tone = {
+            "Ready": "ok", "Completed": "ok", "Running": "info",
+            "Checking": "warn", "Review": "warn", "Failed": "err",
+        }.get(state, "")
+        self._set_tone(badge, tone)
+
+    def _sync_status_chrome(self) -> None:
+        """Keep the Live Status badge and idle guidance synchronized with state."""
+        if not self.is_mounted or not len(self.query("#status_badge")):
+            return
+        badge = self.query_one("#status_badge", Static)
+        state_text = str(self.query_one("#state", Static).render()).strip()
+        if self.busy:
+            if self._scan_kind:
+                label, tone = "● SCANNING", "warn"
+            elif self._opening_checkout:
+                label, tone = "● OPENING", "warn"
+            else:
+                label, tone = "● RUNNING", "info"
+        elif self._diagnosing:
+            label, tone = "● CHECKING", "info"
+        else:
+            tone = self._status_tone(state_text) or "ok"
+            lower = state_text.casefold()
+            if tone == "err":
+                label = "✕ ISSUE"
+            elif tone == "warn":
+                label = "▲ REVIEW" if "review" in lower else "● NOTICE"
+            elif any(w in lower for w in ("complete", "opened", "verified", "loaded", "switched", "identified")):
+                label = "✓ DONE"
+            elif self._connection_state and self._connection_state.state == "connected":
+                label, tone = "● CONNECTED", "ok"
+            else:
+                label, tone = "○ STANDBY", ""
+        badge.update(label)
+        self._set_tone(badge, tone)
+        guides = self.query("#idle_guide")
+        summaries = self.query("#idle_summary")
+        if len(guides):
+            guide = guides.first()
+            step_res = self.query_one("#step_result", Static)
+            has_result = bool(str(step_res.render()).strip())
+            step_res.display = has_result
+            msg_text = str(self.query_one("#message", Static).render()).strip()
+            idle_clean = (
+                not self.busy and not self._diagnosing
+                and not self.screen.has_class("compact")
+                and not self.query_one("#offer_view").display
+                and not self.query_one("#history").display
+                and not self.query_one("#next").display
+                and not self.query_one("#stop").display
+                and not has_result
+                and self._status_tone(state_text) != "err"
+            )
+            show_guide = (
+                idle_clean
+                and not self.screen.has_class("narrow")
+                and self.size.height >= 32
+                and len(msg_text) <= 160
+            )
+            guide.display = show_guide
+            if len(summaries):
+                summary = summaries.first()
+                show_summary = (
+                    idle_clean and not show_guide
+                    and self.size.height >= 29
+                    and (self.size.height >= 30 or not msg_text)
+                )
+                if show_summary:
+                    hist_lines = [
+                        line.strip() for line in str(self.query_one("#history", Static).render()).splitlines()
+                        if line.strip()
+                    ]
+                    first_line = hist_lines[0] if hist_lines else ""
+                    if first_line and not first_line.startswith("Previous run"):
+                        text = f"{first_line}  ·  D Debug · R Run active tab · Q Quit"
+                    else:
+                        text = "Workflow: Settings → Pro → Ultra  ·  Keys: D Debug · R Run · Q Quit"
+                    summary.update(text)
+                summary.display = show_summary
+
     def _set_status(self, value: str) -> None:
         status = self.query_one("#state", Static)
         status.update(value)
         status.display = bool(value)
         self._set_tone(status, self._status_tone(value))
+        self._sync_status_chrome()
 
     def _selected(self) -> int:
         step = int(self.query_one("#step", Select).value)
@@ -2161,16 +2331,27 @@ class GoogleAITUI(App[None]):
         state = offer_list_state(self._offer_report)
         observed = parse_step1(self._offer_report, include_fixed=True) if state in ("partial", "observed") else []
         if observed:
-            view.write("OBSERVED OFFERS (READ-ONLY)")
+            view.write(Text("OBSERVED OFFERS (READ-ONLY)", style="bold #38bdf8"))
         elif state == "empty":
-            view.write("No matching offers returned in this scan.")
+            view.write(Text("No matching offers returned in this scan.", style="#fbbf24"))
         else:
-            view.write("No verified offer results are available.")
-        for item in observed:
+            view.write(Text("No verified offer results are available.", style="#f87171"))
+        for idx, item in enumerate(observed, 1):
+            if idx > 1:
+                view.write(Text("────────────────────────────────────────", style="#264059"), scroll_end=False)
             for line in offer_details(item).splitlines():
-                view.write(line, scroll_end=False)
+                if line.startswith("Product:"):
+                    style = "bold #f1f6fb"
+                elif line.startswith("Eligibility:"):
+                    style = "bold #fbbf24" if "NOT VERIFIED" in line else "bold #34d399"
+                elif ":" in line:
+                    style = "#dbe9f6"
+                else:
+                    style = "#8fa8c2"
+                view.write(Text(line, style=style), scroll_end=False)
         view.display = True
         self.query_one("#offers_title", Static).display = True
+        self._sync_status_chrome()
         view.call_after_refresh(lambda: view.scroll_home(animate=False))
 
     def _pro_device(self) -> str | None:
@@ -2218,7 +2399,10 @@ class GoogleAITUI(App[None]):
     # The dashboard only scans and displays metadata; subscriptions use Google One.
 
     def _set_pro_state(self, state: str) -> None:
-        self.query_one("#stage_pro", Static).update(f"Pro · {state}")
+        badge = self.query_one("#stage_pro", Static)
+        badge.update(f"Pro · {state}")
+        tone = {"Ready": "ok", "Completed": "ok", "Scanning": "warn", "Review": "warn", "Failed": "err"}.get(state, "")
+        self._set_tone(badge, tone)
 
     def _start_pro_stack_scan(self, active_profile: tuple[str, str] | None = None) -> None:
         if self.busy or self._diagnosing or self._accounts_loading:
@@ -2388,6 +2572,7 @@ class GoogleAITUI(App[None]):
         self._sync_stop_button()
         self._set_activity("")
         self.query_one("#live_step").display = False
+        self._sync_status_chrome()
         return True
 
     def pro_stack_scanned(self, ok: bool, output: str, serial: str, account: str,
@@ -2454,7 +2639,10 @@ class GoogleAITUI(App[None]):
             self._set_message(escape(self._pro_stack_failure(output, launching=not refused)))
 
     def _set_ultra_state(self, state: str) -> None:
-        self.query_one("#stage_ultra_direct", Static).update(f"Ultra · {state}")
+        badge = self.query_one("#stage_ultra_direct", Static)
+        badge.update(f"Ultra · {state}")
+        tone = {"Ready": "ok", "Completed": "ok", "Scanning": "warn", "Review": "warn", "Failed": "err"}.get(state, "")
+        self._set_tone(badge, tone)
 
     @on(Select.Changed, "#ultra_product")
     def ultra_product_changed(self) -> None:
@@ -3275,6 +3463,8 @@ class GoogleAITUI(App[None]):
         self.query_one("#next", Button).display = False
         self.query_one("#step_result", Static).update("")
         self._set_workflow(step, "running")
+        if step <= 1:
+            self._set_settings_state("Running")
         self._set_status("")
         self._set_message(
             "Checking Android over ADB. Setup may alter Frida or device settings." if self.linux_mode
@@ -3645,6 +3835,11 @@ class GoogleAITUI(App[None]):
         self._set_activity("")
         self.query_one("#status_panel").scroll_home(animate=False)
         self._set_workflow(step, "done" if outcome.code in ("listed", "environment_ok") else "review")
+        if step <= 1:
+            self._set_settings_state(
+                "Completed" if outcome.code in ("listed", "environment_ok")
+                else ("Ready" if outcome.code == "cancelled" else "Review")
+            )
         self._set_status(outcome.title)
         instruction = outcome.instruction
         if catalog_only and outcome.code == "listed":
@@ -3671,6 +3866,7 @@ class GoogleAITUI(App[None]):
                     self.query_one("#account", Static).update(
                         "Account  •  " + escape(mask_email(detected))
                     )
+            self._sync_status_chrome()
         if outcome.can_review and self.sequence and step < 4 and not self._stop_after_step:
             self.query_one("#next", Button).disabled = False
             self.query_one("#next", Button).display = True
