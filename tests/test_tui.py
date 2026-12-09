@@ -2412,7 +2412,6 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     child.assert_called_once()
 
     async def test_advanced_controls_are_explicitly_opt_in(self):
-        from textual.widgets import Button
         from tui import GoogleAITUI
         for size in ((110, 35), (90, 20)):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as directory:
@@ -2421,18 +2420,14 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(app.query_one("#workflow_actions").display)
                     await pilot.click("#tab_ultra")
                     await pilot.pause()
-                    toggle = app.query_one("#advanced_toggle", Button)
-                    self.assertEqual(toggle.content_region.height, 1)
-                    self.assertGreaterEqual(toggle.content_region.width, len("Legacy steps  +"))
+                    self.assertEqual(0, len(app.query("#advanced_toggle")))
                     self.assertFalse(app.query_one("#workflow_actions").display)
                     self.assertTrue(app.query_one("#ultra_direct_row").display)
                     self.assertEqual(str(app.query_one("#ultra_checkout").label), "Run this step")
                     self.assertEqual(str(app.query_one("#ultra_checkout").label), str(app.query_one("#stack_pro_step").label))
                     self.assertIn("Ultra · Ready", str(app.query_one("#stage_ultra_direct").render()))
-                    self.assertTrue(await pilot.click("#advanced_toggle"))
+                    app.advanced_pressed()
                     await pilot.pause()
-                    self.assertEqual(toggle.content_region.height, 1)
-                    self.assertGreaterEqual(toggle.content_region.width, len("Hide legacy steps  −"))
                     self.assertTrue(app.query_one("#workflow_actions").display)
                     self.assertFalse(app.query_one("#ultra_direct_row").display)
                     app.advanced_pressed()
@@ -3205,7 +3200,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 self.assertEqual(app.query_one("#welcome_panel").region.height, 10)
                 self.assertEqual(app.query_one("#ultra_checkout", Button).region.width, 25)
-                for selector in ("#ultra_checkout", "#upgrade_existing", "#advanced_toggle"):
+                for selector in ("#ultra_checkout", "#upgrade_existing"):
                     self.assertEqual(app.query_one(selector, Button).region.height, 3, selector)
 
                 await pilot.click("#tab_pro")

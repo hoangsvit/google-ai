@@ -1264,7 +1264,6 @@ class GoogleAITUI(App[None]):
     #activity { color: #7dd3fc; display: none; margin-top: 1; }
     #state, #message, #activity { height: auto; }
     #reload, #settings_start_mumu, #upgrade_existing { width: auto; padding: 0 1; }
-    #welcome_panel #advanced_toggle { display: block; width: 24; min-width: 24; }
     #review_step2 { display: none; }
     #nav_home, #nav_quick, #advanced, #sequence, #run_all { display: none; }
     #quickstart.checking:disabled, #run.checking:disabled {
@@ -1520,7 +1519,6 @@ class GoogleAITUI(App[None]):
                             yield StatusBadge("Ultra · Ready", aligned=True, id="stage_ultra_direct")
                             with Horizontal(id="ultra_method_row", classes="ep-slot-actions"):
                                 yield AppButton("Upgrade existing Pro", tone="neutral", compact_inline=True, id="upgrade_existing")
-                                yield AppButton("Legacy steps  +", tone="neutral", compact_inline=True, id="advanced_toggle")
                         with Horizontal(id="progress"):
                             for stage in STAGES[2:]:
                                 yield Static(f"○  {stage.number - 1} · Pending", id=f"stage_{stage.number}")
@@ -1596,7 +1594,15 @@ class GoogleAITUI(App[None]):
         self.screen.set_class(event.size.width < 78 + extra_version_width, "stacked-header")
         self.screen.set_class(event.size.width < 57 + extra_version_width, "stacked-title")
         self.screen.set_class(event.size.width < 67, "stacked-footer")
+        self._sync_env_panel_visibility()
         self._sync_status_chrome()
+
+    def _sync_env_panel_visibility(self) -> None:
+        if not len(self.query("#settings_env_panel")):
+            return
+        on_settings = self.query_one("#settings_group").display
+        compact = self.is_mounted and self.screen.has_class("compact")
+        self.query_one("#settings_env_panel").display = on_settings and not compact
 
     @on(Button.Pressed, "#group_tabs Button")
     def group_pressed(self, event: Button.Pressed) -> None:
@@ -1610,8 +1616,7 @@ class GoogleAITUI(App[None]):
             tab = self.query_one(f"#tab_{name}", Button)
             tab.set_class(active, "active-tab")
             tab.label = f"▸ {titles[name]}" if active else titles[name]
-        if len(self.query("#settings_env_panel")):
-            self.query_one("#settings_env_panel").display = group == "settings"
+        self._sync_env_panel_visibility()
         if group == "ultra" and (self.show_advanced or self.start_sequence) and not self.advanced_visible:
             self.advanced_pressed()
         self._sync_stop_button()
@@ -2231,15 +2236,21 @@ class GoogleAITUI(App[None]):
         self.advanced_visible = not self.advanced_visible
         self.query_one("#ultra_direct_row").display = not self.advanced_visible
         self.query_one("#ultra_warning").display = not self.advanced_visible
-        self.query_one("#stage_ultra_direct").display = not self.advanced_visible
+        stage_badge = self.query_one("#stage_ultra_direct", Static)
+        if self.advanced_visible:
+            stage_badge.update("Legacy · Plan A")
+            self._set_tone(stage_badge, "warn")
+        else:
+            self._set_ultra_state("Ready")
         panel = self.query_one("#workflow_actions", Vertical)
         panel.display = self.advanced_visible
         self.query_one("#progress").display = self.advanced_visible
-        self.query_one("#advanced_toggle", Button).label = (
-            "Hide legacy steps  −" if self.advanced_visible
-            else "Legacy steps  +"
-        )
-        target = "#run" if self.advanced_visible else "#advanced_toggle"
+        if len(self.query("#advanced_toggle")):
+            self.query_one("#advanced_toggle", Button).label = (
+                "Hide legacy steps  −" if self.advanced_visible
+                else "Legacy steps  +"
+            )
+        target = "#run" if self.advanced_visible else "#upgrade_existing"
         self.call_after_refresh(
             lambda: self._reveal_step_control(target)
         )
@@ -2259,7 +2270,8 @@ class GoogleAITUI(App[None]):
             disabled = self.busy or self._diagnosing or self._accounts_loading
             self.query_one("#ultra_checkout", Button).disabled = disabled
             self.query_one("#ultra_product", Select).disabled = disabled
-            self.query_one("#advanced_toggle", Button).disabled = disabled
+            if len(self.query("#advanced_toggle")):
+                self.query_one("#advanced_toggle", Button).disabled = disabled
             self.query_one("#upgrade_existing", Button).disabled = disabled
         if len(self.query("#review_step2")):
             self.query_one("#review_step2", Button).disabled = (

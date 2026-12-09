@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Español
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: be310d4f7f9c275e74dad827cbb13d106adea1bf -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -9,7 +9,7 @@
 **ePlus AI Toolkit** permite consultar las ofertas de Google AI Pro disponibles a través de Google One y Google Play en un dispositivo Android. Funciona en **Windows, macOS y Linux**: en Windows se inicia desde PowerShell y en Mac desde Terminal (zsh/bash). Tanto la interfaz Textual como los comandos de terminal utilizan el mismo motor basado en Python, ADB y Frida.
 
 > [!NOTE]
-> El panel se abre en **Pro**. En **Settings** puedes comprobar el dispositivo, la cuenta y la versión instalada. **Ultra** incluye una opción de pago y conserva la secuencia anterior en **Legacy steps  +**.
+> El panel se abre en **Pro**. En **Settings** puedes comprobar el dispositivo, la cuenta y la versión instalada. **Ultra** ofrece pago directo (`Google AI Ultra · 30 TB` / `20 TB`) y **Upgrade existing Pro**; el botón **Legacy steps** se ha retirado de la pestaña **Ultra**.
 
 > [!CAUTION]
 > Google Play puede cobrar hoy la mensualidad completa. Antes de confirmar en Android, comprueba la cuenta, el importe y la fecha de renovación. Abrir la pantalla de pago no confirma la activación ni garantiza un reembolso.
@@ -155,9 +155,9 @@ En Windows, al ejecutar **Check Device & Offers**, la herramienta busca ADB y, s
 
 ### Elegir plan: Ultra o Pro
 
-El panel tiene tres pestañas: **Settings**, **Ultra** y **Pro**. De forma predeterminada, **Ultra** ofrece un paquete en un solo paso mediante el selector desplegable (`Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB`) y **Run this step**, mientras que **Legacy steps  +** muestra el flujo protegido de tres pasos del Plan A ([guía del paquete Ultra en un solo paso](docs/ultra-bundle-checkout.md)). La pestaña **Pro** (**Scan and review Pro offers**) busca ofertas Pro gratuitas y muestra los controles de selección; Continue solicita abrir el pago en Android, sin garantía de éxito.
+El panel tiene tres pestañas: **Settings**, **Ultra** y **Pro**. **Ultra** ofrece un paquete en un solo paso mediante el selector desplegable (`Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB`) con **Run this step**, junto con **Upgrade existing Pro** ([guía del paquete Ultra en un solo paso](docs/ultra-bundle-checkout.md)). La pestaña **Pro** (**Scan and review Pro offers**) busca ofertas Pro gratuitas y muestra los controles de selección; Continue solicita abrir el pago en Android, sin garantía de éxito.
 
-En **Legacy steps  +** (Initial → Add Ultra → Strip base), **Run this step** ejecuta el paso seleccionado. Si el panel se abre en modo guiado, ese mismo botón se llama **Start sequence**. Cada paso de pago posterior requiere su propia confirmación.
+El flujo antiguo de tres pasos del Plan A (Initial → Add Ultra → Strip base) se ha retirado de la interfaz de **Ultra**; al iniciarse mediante las opciones guiadas por línea de comandos (`--step` / `--sequence`), **Run this step** / **Start sequence** sigue disponible con aprobación independiente por cada paso de pago.
 
 > [!WARNING]
 > **Advertencia de compatibilidad con Antigravity:** La comunidad ha informado de que la prueba Pro de 15 meses (`g1.2tb.ai.15months_eft`) puede restringir el acceso a modelos avanzados de Antigravity. Google no ha confirmado una restricción específica para este SKU. Tampoco se garantiza la compatibilidad de otras pruebas; comprueba las ventajas en los servicios oficiales de Google.
@@ -179,7 +179,7 @@ Ninguna pestaña garantiza elegibilidad, una suscripción gratuita ni un reembol
 
 Consulta el dispositivo y las ofertas en **Settings**, y consulta las ofertas en **Pro**. La fila de progreso de **Ultra** destaca el paso en curso y muestra **Verified** cuando confirmas el resultado en Google Play. Junto al nombre de la herramienta figura la versión instalada o el identificador corto del commit. Puedes comparar la versión con las [publicaciones de GitHub](https://github.com/hoangsvit/google-ai/releases). La cabecera también muestra la fecha y la hora locales y el desfase UTC. En la parte izquierda de la barra inferior están **Debug**, **Run** y **Quit**. A la derecha, **Support** ofrece dos enlaces de Telegram: **Announcements** para los avisos y **Group Chat** para el grupo de conversación.
 
-En la pestaña **Ultra**, selecciona `Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB` y pulsa **Run this step** para preparar el paquete en un paso ([guía del paquete Ultra](docs/ultra-bundle-checkout.md)). Si prefieres los tres pasos del Plan A, despliega **Legacy steps  +**, elige el paso 1, 2 o 3 (pasos 2–4 en la línea de comandos y el historial) y selecciona **Run this step**. **Check Device & Offers** es opcional. La ventana de confirmación muestra el perfil activo de Play. Usa **Choose account** para indicar otro perfil. La herramienta comprueba el dispositivo, la cuenta activa de Play y la oferta antes de abrir la pantalla de pago.
+En la pestaña **Ultra**, selecciona `Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB` y pulsa **Run this step** para preparar el paquete en un paso ([guía del paquete Ultra](docs/ultra-bundle-checkout.md)), o elige **Upgrade existing Pro**. La interfaz antigua de tres pasos del Plan A se ha retirado de **Ultra**; las ejecuciones explícitas por línea de comandos (`--step` / `--sequence`) conservan la correspondencia con los pasos 2–4. **Check Device & Offers** es opcional. La ventana de confirmación muestra el perfil activo de Play. Usa **Choose account** para indicar otro perfil. La herramienta comprueba el dispositivo, la cuenta activa de Play y la oferta antes de abrir la pantalla de pago.
 
 Puedes ejecutar los pasos 2, 3 y 4 por separado. El paso 3 requiere una compra de **30 GB + complemento de Gmail** en la cuenta de Play elegida. El paso 4 requiere **30 GB + Ultra** y Play puede programar la retirada de los 30 GB para la renovación. El panel puede reconocer compras hechas fuera de la aplicación si coinciden con los registros de esa cuenta.
 
@@ -187,7 +187,7 @@ Revisa por separado **Due today**, **Upcoming charges** y la fecha de efecto. Tr
 
 El TUI exige **aprobación explícita por cada paso de pago**. Aunque aparezca un mensaje de pago enviado, comprueba el estado real, los cargos y la renovación en [Suscripciones de Google Play](https://play.google.com/store/account/subscriptions). Pulsa **Verified in Google Play → Next** solo si has confirmado personalmente el cambio. La herramienta **no puede demostrar por sí misma** la activación.
 
-**Detener/salir:** **Stop check** en los pasos 0–1 solicita cancelar el proceso local. Durante el análisis previo en Ultra y Pro, **Stop scan** detiene el proceso de lectura (en la pestaña activa, **Stop scan** reemplaza a **Run this step**, o aparece en **Live Status** al cambiar de pestaña). Tras aprobar la revisión, el botón muestra **Opening...** y no es posible interrumpir la apertura del pago. En los pasos 2–4, **Stop after this step** evita los pasos siguientes, pero **no fuerza la interrupción de un pago en curso**. **Q / Exit** espera a que acabe el paso de pago actual o la apertura del pago Ultra/Pro. **D** alterna los detalles; **R** ejecuta la acción de la pestaña activa. Al desplegar **Legacy steps  +** durante el análisis de actualización, **Stop scan** aparece en **Live Status**, incluso si sigues en la pestaña Ultra.
+**Detener/salir:** **Stop check** en los pasos 0–1 solicita cancelar el proceso local. Durante el análisis previo en Ultra y Pro, **Stop scan** detiene el proceso de lectura (en la pestaña activa, **Stop scan** reemplaza a **Run this step**, o aparece en **Live Status** al cambiar de pestaña). Tras aprobar la revisión, el botón muestra **Opening...** y no es posible interrumpir la apertura del pago. En los pasos 2–4, **Stop after this step** evita los pasos siguientes, pero **no fuerza la interrupción de un pago en curso**. **Q / Exit** espera a que acabe el paso de pago actual o la apertura del pago Ultra/Pro. **D** alterna los detalles; **R** ejecuta la acción de la pestaña activa. Durante un análisis de actualización, **Stop scan** aparece en **Live Status**, incluso si sigues en la pestaña Ultra.
 
 ### Dispositivo, cuenta e historial
 

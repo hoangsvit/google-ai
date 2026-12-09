@@ -5,7 +5,7 @@
 A terminal toolkit for **Windows, macOS and Linux** to inspect Google One offers and review Google AI subscription changes through Android, ADB, Frida and Google Play. Windows uses a PowerShell/Python launcher; macOS and Linux use native shell launchers with a shared Python adapter.
 
 > [!NOTE]
-> The dashboard opens on **Pro**. Use **Settings** to check the device, account and installed build. **Ultra** has a paid option and keeps the older sequence under **Legacy steps  +**.
+> The dashboard opens on **Pro**. Use **Settings** to check the device, account and installed build. **Ultra** provides direct checkout (`Google AI Ultra · 30 TB` / `20 TB`) and **Upgrade existing Pro**; the retired **Legacy steps** toggle has been removed from the **Ultra** tab.
 
 > [!CAUTION]
 > Google Play can charge the full monthly price today. Before confirming, check the account, amount due and renewal date on Android. A checkout screen does not confirm activation or a refund.
@@ -152,9 +152,9 @@ The `main` branch is the stable entrypoint for Linux. The launcher opens the das
 
 **Already subscribed to Pro?** The experimental **Ultra → Upgrade existing Pro** feature on the development branch is intended for active Pro subscriptions with auto-renewal enabled. The review displays Ultra `20 TB` or `30 TB` when returned by Google Play, along with Upgrade method choices. Google determines availability; a successful upgrade, free access and refunds are not guaranteed. Before manually confirming **Subscribe**, check the account, **Due today**, Ultra effective date, **Next charge date** and renewal price in Google Play. A $0 charge today does not mean Ultra is free or active immediately. This feature has not been validated on real hardware; if account identity or eligibility cannot be verified, do not proceed and check directly in Google One. Plan names are shown by default; duplicate display names use the observed period or price where available, then SKU and available base-plan or offer IDs to distinguish otherwise identical options. Unknown plans retain their SKU; technical offer checks retain identifiers. Display labels do not change the selected product.
 
-The dashboard has **Settings**, **Ultra** and **Pro** tabs. By default, **Ultra** offers a one-shot bundle scan and paid checkout using the plan dropdown (`Google AI Ultra · 30 TB` or `Google AI Ultra · 20 TB`) and **Run this step**, while **Legacy steps  +** reveals the guarded three-step Plan A workflow ([Ultra one-shot bundle guide](docs/ultra-bundle-checkout.md)). The **Pro** tab (`Scan and review Pro offers`) scans zero-price Pro trial offers and displays selection controls; Continue requests an Android checkout, without guaranteeing success.
+The dashboard has **Settings**, **Ultra** and **Pro** tabs. **Ultra** offers a one-shot bundle scan and paid checkout using the plan dropdown (`Google AI Ultra · 30 TB` or `Google AI Ultra · 20 TB`) with **Run this step**, alongside **Upgrade existing Pro** ([Ultra one-shot bundle guide](docs/ultra-bundle-checkout.md)). The **Pro** tab (`Scan and review Pro offers`) scans zero-price Pro trial offers and displays selection controls; Continue requests an Android checkout, without guaranteeing success.
 
-In **Legacy steps  +**, **Run this step** runs the selected step. When the dashboard starts in guided mode, the same button reads **Start sequence**. Each subsequent paid step requires separate approval.
+The older three-step Plan A workflow (Initial → Add Ultra → Strip base) is retired from the **Ultra** tab UI; when launched explicitly via guided CLI flags (`--step` / `--sequence`), **Run this step** / **Start sequence** remains available with separate approval per paid step.
 
 > [!WARNING]
 > **Antigravity compatibility warning:** Community reports associate the 15-month Pro trial (`g1.2tb.ai.15months_eft`) with restricted access to advanced Antigravity models. Google has not confirmed a SKU-specific restriction. Other trials are not guaranteed to work with Antigravity; verify benefits through official Google services.
@@ -181,7 +181,7 @@ Neither tab guarantees eligibility, a free subscription or a refund. The one-sho
 1. In **Settings**, select **Check Device & Offers**. It invokes **Step 1 — Available offers**, intended to *list* offers rather than initiate checkout.
 2. Watch **Live Status** for the stage, elapsed time, current activity and result. **Debug** reveals execution output. A warning after 30 seconds without new output indicates inactivity, **not proof of a hang**.
 3. Check the account and offer information on the Android screen. A listed offer is **not** a guarantee of eligibility or a successful subscription.
-4. Open **Ultra** (for the `30 TB` / `20 TB` one-shot dropdown or **Legacy steps  +**) or **Pro** (`Scan and review Pro offers`). Both tabs use **Run this step**.
+4. Open **Ultra** (for the `30 TB` / `20 TB` one-shot dropdown or **Upgrade existing Pro**) or **Pro** (`Scan and review Pro offers`). Both tabs use **Run this step**.
 
 In the dashboard, **Check Device & Offers** runs one read-only query for `g1.30gb`, `g1.workspace_addon` and `g1.ai.pro`. The results show single-phase paid monthly plans returned by Google Play. Scroll the offer list to review them. Use **Stop check** or Exit to request cancellation. A listed plan does not verify eligibility or authorize payment. See [SKU inspection](docs/SKU-EXPLORER.md).
 
@@ -191,7 +191,7 @@ On Windows, **Check Device & Offers** looks for ADB and, if necessary, attempts 
 
 ### Run or verify a subscription change
 
-In **Ultra**, select `Google AI Ultra · 30 TB` or `Google AI Ultra · 20 TB` and select **Run this step** to prepare the one-shot bundle checkout ([Ultra one-shot bundle guide](docs/ultra-bundle-checkout.md)). To use the three-step Plan A workflow instead, expand **Legacy steps  +**, where Ultra Steps **1–3** correspond to CLI and history Steps **2–4**. The device and offer check in **Settings** is optional. Each paid action checks the device and active Play account. Use **Choose account** to specify an account.
+In **Ultra**, select `Google AI Ultra · 30 TB` or `Google AI Ultra · 20 TB` and select **Run this step** to prepare the one-shot bundle checkout ([Ultra one-shot bundle guide](docs/ultra-bundle-checkout.md)), or select **Upgrade existing Pro**. The older three-step Plan A UI is retired from the **Ultra** tab; explicit CLI runs (`--step` / `--sequence`) still map Steps **2–4**. The device and offer check in **Settings** is optional. Each paid action checks the device and active Play account. Use **Choose account** to specify an account.
 
 - **Step 2 — Initial** opens checkout for **30 GB + Gmail Add-on**. Use it when that bundle is neither active nor pending.
 - **Step 3 — Add Ultra** keeps **30 GB** and replaces **Gmail Add-on** with **Ultra**. The selected Play account needs a matching **30 GB + Gmail Add-on** purchase.
@@ -222,7 +222,7 @@ The dashboard shows a connection notice if Android is unavailable at startup or 
 While a stage is running, **Check Device & Offers**, Run and the step selector are locked so another stage cannot be started. The **Debug** log remains accessible.
 
 - **Stop check (Steps 0–1):** requests cancellation of the local process tree. Cancellation can fail if a child process is stuck; inspect technical details.
-- **Stop scan (Ultra and Pro tabs):** ends the read-only scan process tree while **Run this step** is scanning offers without opening checkout (**Stop scan** replaces **Run this step** on the active tab, or shows in **Live Status** when you switch tabs). Once you approve the review, the button shows **Opening...** and checkout opening cannot be stopped. If **Legacy steps  +** is expanded during an upgrade scan, **Stop scan** appears in **Live Status**, even if the Ultra tab remains open.
+- **Stop scan (Ultra and Pro tabs):** ends the read-only scan process tree while **Run this step** is scanning offers without opening checkout (**Stop scan** replaces **Run this step** on the active tab, or shows in **Live Status** when you switch tabs). Once you approve the review, the button shows **Opening...** and checkout opening cannot be stopped. During an upgrade scan, **Stop scan** appears in **Live Status**, even if the Ultra tab remains open.
 - **Stop after this step (Steps 2–4)** prevents further stages and lets the current stage finish.
 - **Exit toolkit / Q** exits immediately while idle, requests cancellation during Steps 0–1 or an Ultra/Pro scan, waits when an Ultra/Pro checkout is opening, or queues exit after the current paid step during Steps 2–4.
 - **D** toggles the **Debug** log; **R** runs the action for the active tab. A **Next** button is available only for a reviewable checkout outcome in a guided sequence.

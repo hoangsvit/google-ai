@@ -155,6 +155,93 @@ class ConnectionGuideTests(unittest.TestCase):
     def test_safe_text_does_not_echo_unsupported_data(self):
         self.assertEqual(diag._clean("secret\nanother"), "unknown")
 
+    def test_adb_source_and_host_environment_detection(self):
+        self.assertEqual(diag.adb_source_label(None), "Missing")
+        self.assertEqual(diag.adb_source_label("C:/Program Files/Netease/MuMuPlayer-12.0/shell/adb.exe"), "MuMu ADB")
+        self.assertEqual(diag.adb_source_label("D:/Program Files/LDPlayer/LDPlayer9/adb.exe"), "LDPlayer ADB")
+        self.assertEqual(diag.adb_source_label("C:/Users/me/AppData/Local/Android/Sdk/platform-tools/adb.exe"),
+                         "SDK Platform-Tools")
+        self.assertEqual(diag.adb_source_label("/usr/local/bin/adb"), "System ADB")
+
+        with patch.object(diag, "locate_adb", return_value="D:/Program Files/Netease/MuMu/nx_device/12.0/shell/adb.exe"), \
+             patch.object(diag.metadata, "version", return_value="16.5.9"), \
+             patch.object(diag.platform, "release", return_value="11"):
+            host = diag.read_host_environment("win32")
+        self.assertEqual(host.os_name, "Windows 11")
+        self.assertEqual(host.frida_version, "16.5.9")
+        self.assertTrue(host.frida_ok)
+        self.assertTrue(host.adb_ready)
+        self.assertEqual(host.adb_source, "MuMu ADB")
+
+        with patch.object(diag, "locate_adb", return_value=None), \
+             patch.object(diag.metadata, "version", side_effect=diag.metadata.PackageNotFoundError):
+            missing = diag.read_host_environment("linux")
+        self.assertFalse(missing.frida_ok)
+        self.assertFalse(missing.adb_ready)
+        self.assertEqual(missing.adb_source, "Missing")
+
+    def test_collect_device_environment_and_snapshot(self):
+        calls = []
+        getprop_out = "\n".join([
+            "[ro.product.model]: [23127PN0CC]",
+            "[ro.product.brand]: [Netease]",
+            "[ro.hardware]: [nx_main]",
+            "[ro.build.version.release]: [12]",
+            "[ro.build.version.sdk]: [32]",
+            "[ro.product.cpu.abi]: [x86_64]",
+        ])
+
+        def fake_run(adb, args):
+            calls.append(args)
+            if args[-2:] == ["shell", "getprop"]:
+                return result(getprop_out)
+            if args[-2:] == ["shell", "id"]:
+                return result("uid=0(root) gid=0(root)\n")
+            if args[-3:] == ["shell", "ps", "-A"]:
+                return result("root 1234 1 0 0 0 0 S frida-server\n")
+            if args[-3:] == ["dumpsys", "package", diag.GOOGLE_PLAY]:
+                return result("versionName=49.2.19-31 [0] [PR]\n")
+            if args[-3:] == ["dumpsys", "package", diag.GOOGLE_ONE]:
+                return result("versionName=1.245.10\n")
+            raise AssertionError(args)
+
+        with patch.object(diag, "_run", side_effect=fake_run), \
+             patch.object(diag, "locate_adb", return_value="C:/Program Files/Netease/MuMuPlayer-12.0/shell/adb.exe"), \
+             patch.object(diag.metadata, "version", return_value="16.5.9"):
+            snap = diag.collect_environment_snapshot(diag.ConnectionStatus("connected", ("127.0.0.1:7555",)), "win32")
+
+        self.assertEqual(snap.status, "connected")
+        self.assertIsNotNone(snap.device)
+        dev = snap.device
+        self.assertEqual(dev.serial, "127.0.0.1:7555")
+        self.assertEqual(dev.emulator_hint, "MuMu")
+        self.assertEqual(dev.model, "23127PN0CC")
+        self.assertEqual(dev.android_version, "12")
+        self.assertEqual(dev.sdk_version, "32")
+        self.assertEqual(dev.abi, "x86_64")
+        self.assertEqual(dev.root_status, "root")
+        self.assertIs(dev.frida_running, True)
+        self.assertEqual(dev.play_version, "49.2.19-31")
+        self.assertEqual(dev.google_one_version, "1.245.10")
+        flattened = " ".join(str(c) for c in calls).lower()
+        for unsafe in ("install", "push", "tap", "billing", "force-stop"):
+            self.assertNotIn(unsafe, flattened)
+
+        with patch.object(diag, "_run", side_effect=fake_run), \
+             patch.object(diag, "locate_adb", return_value="/usr/bin/adb"), \
+             patch.object(diag.metadata, "version", return_value="16.5.9"):
+            linux_snap = diag.collect_environment_snapshot(diag.ConnectionStatus("connected", ("ABC123",)), "linux")
+        self.assertEqual(linux_snap.device.serial, "")
+
+        with patch.object(diag, "locate_adb", return_value=None), \
+             patch.object(diag.metadata, "version", return_value="16.5.9"):
+            ambig = diag.collect_environment_snapshot(diag.ConnectionStatus("connected", ("a", "b")), "win32")
+            disc = diag.collect_environment_snapshot(diag.ConnectionStatus("disconnected"), "win32")
+        self.assertEqual(ambig.status, "ambiguous")
+        self.assertEqual(ambig.device_count, 2)
+        self.assertEqual(disc.status, "disconnected")
+        self.assertIsNone(disc.device)
+
 
 if __name__ == "__main__":
     unittest.main()
