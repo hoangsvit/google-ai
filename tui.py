@@ -30,7 +30,7 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Link, RichLog, Select, SelectionList, Static
+from textual.widgets import Button, Input, Link, RichLog, Select, SelectionList, Static, TextArea
 
 from offer_discovery import parse_step1, offer_details
 from sku_catalog import adaptive_plan_labels, display_plan_name
@@ -145,6 +145,59 @@ class TechnicalLog(RichLog):
         super().on_resize(event)
         if self.display:
             self.scroll_end(animate=False, immediate=True, x_axis=False)
+
+
+class LogViewerModal(ModalScreen[None]):
+    """Selectable & copyable full log modal using TextArea."""
+
+    BINDINGS = [("escape", "close_modal", "Close")]
+
+    CSS = """
+    LogViewerModal { align: center middle; background: #070d19 80%; }
+    #log_modal_card {
+        width: 92%; height: 86%; padding: 1 2;
+        background: #0d1c2e; border: round #4c7da4;
+    }
+    #log_modal_head { height: 2; align: left middle; margin-bottom: 1; }
+    #log_modal_title { width: 1fr; text-style: bold; color: #f4f9ff; }
+    #log_modal_hint { color: #8fb6d4; }
+    #log_modal_text {
+        height: 1fr; border: round #294b67; background: #071528; color: #d9ebfa;
+    }
+    #log_modal_actions { height: 3; align: right middle; margin-top: 1; }
+    #log_modal_actions Button { margin-left: 1; height: 3; min-height: 3; }
+    """
+
+    def __init__(self, log_text: str) -> None:
+        super().__init__()
+        self._log_text = log_text
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="log_modal_card"):
+            with Horizontal(id="log_modal_head"):
+                yield Static("Technical Log Viewer (Select & Ctrl+C)", id="log_modal_title")
+                yield Static("File: logs/tui-debug.log", id="log_modal_hint")
+            yield TextArea(self._log_text or "(no output yet)", read_only=True, id="log_modal_text")
+            with Horizontal(id="log_modal_actions"):
+                yield Button("Copy All", id="modal_copy_log", variant="primary")
+                yield Button("Close (Esc)", id="modal_close_log")
+
+    def on_mount(self) -> None:
+        ta = self.query_one("#log_modal_text", TextArea)
+        ta.focus()
+
+    def action_close_modal(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#modal_copy_log")
+    def copy_pressed(self) -> None:
+        text = self.query_one("#log_modal_text", TextArea).text
+        self.app._copy_text_to_clipboard(text)
+        self.query_one("#log_modal_title", Static).update("Copied full log to clipboard!")
+
+    @on(Button.Pressed, "#modal_close_log")
+    def close_pressed(self) -> None:
+        self.dismiss(None)
 
 
 class Approval(ModalScreen[bool]):
@@ -1098,10 +1151,25 @@ class GoogleAITUI(App[None]):
     }
     #elapsed, #activity { color: #95c4dd; }
     #activity { display: none; }
+    #debug_toolbar {
+        display: none; height: 1; margin-top: 1; align: left middle;
+    }
+    #debug_toolbar Static {
+        width: 1fr; color: #8fb6d4; content-align: left middle;
+    }
+    #debug_toolbar Button {
+        min-width: 5; width: auto; height: 1; min-height: 1;
+        border: none; padding: 0 1; margin-left: 1;
+        background: #16324a; color: #c8e6ff;
+    }
+    #debug_toolbar Button:hover, #debug_toolbar Button:focus {
+        background: #225075; color: #ffffff; text-style: bold;
+    }
     #debug_log {
-        display: none; height: 7;
+        display: none; height: 9; min-height: 5;
         border: round #294b67; background: #071528;
     }
+    #debug_log.expanded { height: 22; }
     #manual { display: none; width: 100%; height: 3; }
     #hint { display: none; }
     Screen.compact #hint { display: none; }
@@ -1205,6 +1273,8 @@ class GoogleAITUI(App[None]):
         self.advanced_visible = False
         self._last_mode = "single"
         self._offer_report: dict | None = None
+        self._debug_height = 9
+        self._debug_expanded = False
 
     def compose(self) -> ComposeResult:
         yield DashboardHeader(self.title)
@@ -1219,6 +1289,14 @@ class GoogleAITUI(App[None]):
                 yield Button("Pro", id="tab_pro")
             with Vertical(id="content"):
                 with Vertical(id="results"):
+                    with Horizontal(id="debug_toolbar"):
+                        yield Static("Log: logs/tui-debug.log", id="debug_path_label")
+                        yield Button("Select", id="select_log", tooltip="Open selectable & copyable log viewer")
+                        yield Button("Copy", id="copy_log", tooltip="Copy full log to clipboard")
+                        yield Button("-", id="log_smaller", tooltip="Decrease log height")
+                        yield Button("+", id="log_larger", tooltip="Increase log height")
+                        yield Button("Expand", id="log_expand", tooltip="Toggle expanded log height")
+                        yield Button("Clear", id="clear_log", tooltip="Clear log output")
                     yield TechnicalLog(id="debug_log", wrap=True, highlight=False, markup=False)
                     with Vertical(id="settings_group", classes="group_panel"):
                         with Horizontal(classes="action_row"):
@@ -1715,6 +1793,7 @@ class GoogleAITUI(App[None]):
                 "Offer checks can change Android settings. Use Diagnose Android connection to inspect USB first."
             )
         self.query_one("#debug_log", RichLog).display = self.debug_visible
+        self.query_one("#debug_toolbar", Horizontal).display = self.debug_visible
         self._sync_debug_title()
         if self.start_sequence or self.show_advanced:
             self._show_group("ultra")
@@ -3122,10 +3201,79 @@ class GoogleAITUI(App[None]):
     def debug_pressed(self) -> None:
         self.action_toggle_debug()
 
+    def _copy_text_to_clipboard(self, text: str) -> None:
+        try:
+            self.copy_to_clipboard(text)
+        except Exception:
+            pass
+        if sys.platform.startswith("win"):
+            try:
+                subprocess.run(["clip.exe"], input=text, text=True, encoding="utf-8", errors="replace", check=False)
+            except Exception:
+                pass
+
+    def _append_debug_file(self, line: str) -> None:
+        try:
+            log_dir = self.repo / "logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_file = log_dir / "tui-debug.log"
+            stamp = datetime.now().strftime("%H:%M:%S")
+            with log_file.open("a", encoding="utf-8", errors="replace") as f:
+                f.write(f"[{stamp}] {line}\n")
+        except Exception:
+            pass
+
+    def _apply_debug_height(self) -> None:
+        log = self.query_one("#debug_log", RichLog)
+        log.set_class(self._debug_expanded, "expanded")
+        if self._debug_expanded:
+            log.styles.height = 24
+        else:
+            log.styles.height = self._debug_height
+        expand_btn = self.query_one("#log_expand", Button)
+        expand_btn.label = "Compact" if self._debug_expanded else "Expand"
+
+    @on(Button.Pressed, "#copy_log")
+    def copy_log_pressed(self) -> None:
+        text = "\n".join(self._last_output)
+        if not text:
+            self._set_message("Technical log is empty.")
+            return
+        self._copy_text_to_clipboard(text)
+        self._set_message(f"Copied {len(self._last_output)} log lines to clipboard (also saved in logs/tui-debug.log).")
+
+    @on(Button.Pressed, "#select_log")
+    def select_log_pressed(self) -> None:
+        self.push_screen(LogViewerModal("\n".join(self._last_output)))
+
+    @on(Button.Pressed, "#clear_log")
+    def clear_log_pressed(self) -> None:
+        self._last_output.clear()
+        self.query_one("#debug_log", RichLog).clear()
+        self._sync_debug_title()
+
+    @on(Button.Pressed, "#log_smaller")
+    def log_smaller_pressed(self) -> None:
+        self._debug_expanded = False
+        self._debug_height = max(5, self._debug_height - 4)
+        self._apply_debug_height()
+
+    @on(Button.Pressed, "#log_larger")
+    def log_larger_pressed(self) -> None:
+        self._debug_expanded = False
+        self._debug_height = min(36, self._debug_height + 4)
+        self._apply_debug_height()
+
+    @on(Button.Pressed, "#log_expand")
+    def log_expand_pressed(self) -> None:
+        self._debug_expanded = not self._debug_expanded
+        self._apply_debug_height()
+
     def action_toggle_debug(self) -> None:
         self.debug_visible = not self.debug_visible
         log = self.query_one("#debug_log", RichLog)
         log.display = self.debug_visible
+        self.query_one("#debug_toolbar", Horizontal).display = self.debug_visible
         self._sync_debug_title()
         if self.debug_visible:
             # Rebuild from the bounded current-run buffer: lines received while
@@ -3421,6 +3569,7 @@ class GoogleAITUI(App[None]):
     def _record_internal_diagnostic(self, diagnostic: str) -> None:
         # Do not add to _run_output: protocol parsing only accepts child output.
         self._last_output.append(diagnostic)
+        self._append_debug_file(diagnostic)
         self._sync_debug_title()
         if self.debug_visible:
             self.query_one("#debug_log", RichLog).write(diagnostic, scroll_end=True)
@@ -3463,6 +3612,7 @@ class GoogleAITUI(App[None]):
         # EPLUS_ISSUE codes in the visible RichLog, even when Debug is open.
         visible_line = redact_diagnostic(readable_issue_line(line), self._checked_device, source=line)
         self._last_output.append(visible_line)
+        self._append_debug_file(line)
         self._sync_debug_title()
         self._run_output.append(line)
         self._last_activity_at = time.monotonic()
