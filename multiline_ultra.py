@@ -407,9 +407,24 @@ function queryPurchases() {
   clientRef.queryPurchasesAsync(Params.newBuilder().setProductType("subs").build(), callback.$new());
 }
 
+function shutdown() {
+  // Unregister the BillingClient broadcast receiver before the host
+  // unloads this script. Otherwise Play's purchase-result broadcast can
+  // still arrive after checkout closes and invoke the Frida listener,
+  // crashing Google One in freed agent memory (SIGSEGV in the injected
+  // billingclient receiver, observed 2026-12-10 19:35).
+  try {
+    L(dexLoader);
+    if (clientRef) clientRef.endConnection();
+  } catch (_) {}
+  billingReady = false;
+  S({ev: "shutdown"});
+}
+
 function handle(message) {
   try {
-    if (message.action === "query") queryProducts(message.products || []);
+    if (message.action === "shutdown") shutdown();
+    else if (message.action === "query") queryProducts(message.products || []);
     else if (!CATALOG_ONLY && message.action === "launch") launch(message);
     else if (!CATALOG_ONLY && message.action === "verify") queryPurchases();
   } catch (e) { S({ev: "error", where: String(message.action || "command"), message: String(e)}); }
@@ -695,6 +710,7 @@ class FridaBridge:
         self._adb = None
         self._billing_marker = ""
         self._installer_account_verified = False
+        self._flow_launched = False
 
     def _verify_billing_installer_account(self):
         if self._installer_account_verified or not self.expected_account or not self.expected_device:
@@ -832,6 +848,20 @@ class FridaBridge:
             bridge.__exit__(None, None, None)
 
     def __exit__(self, exc_type, exc_value, traceback):
+        if self.script and getattr(self, "_flow_launched", False):
+            # End the BillingClient connection (unregistering its purchase
+            # receiver) BEFORE unloading the script: Play can deliver the
+            # flow result broadcast seconds later, after the user finishes
+            # checkout, and invoking the dead Frida listener crashes
+            # Google One (SIGSEGV observed 2026-12-10 19:35).
+            try:
+                waiter = self.events.setdefault("shutdown", threading.Event())
+                waiter.clear()
+                self.payloads.pop("shutdown", None)
+                self.script.post({"type": "command", "action": "shutdown"})
+                waiter.wait(3)
+            except Exception:
+                pass
         if self.script:
             try:
                 self.script.unload()
@@ -899,6 +929,9 @@ class FridaBridge:
         self.payloads.pop("launched", None)
         self.payloads.pop("error", None)
         self.script.post({"type": "command", **message})
+        # The checkout may still open after a wait timeout; __exit__ must
+        # end the BillingClient connection before unloading either way.
+        self._flow_launched = True
         return self._wait("launched")
 
     def verify(self):

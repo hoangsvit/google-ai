@@ -64,6 +64,35 @@ try {
 $ShowDebug = $PSBoundParameters.ContainsKey("Debug") -and [bool]$PSBoundParameters["Debug"]
 . (Join-Path $PSScriptRoot "scripts/user-errors.ps1")
 
+function Resolve-ToolkitPython {
+    $candidates = New-Object System.Collections.Generic.List[string]
+    $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+    if ($pyLauncher) {
+        foreach ($ver in @("-3.12", "-3.13", "-3.11", "-3.10")) {
+            try {
+                $exe = & $pyLauncher.Source $ver -c "import sys; print(sys.executable)" 2>$null
+                if ($LASTEXITCODE -eq 0 -and $exe) {
+                    $exe = $exe.Trim()
+                    if ($exe -and -not $candidates.Contains($exe)) { $candidates.Add($exe) }
+                }
+            } catch {}
+        }
+    }
+    $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($pythonCmd -and -not $candidates.Contains($pythonCmd.Source)) {
+        $candidates.Add($pythonCmd.Source)
+    }
+    foreach ($exe in $candidates) {
+        try {
+            $hasFrida = & $exe -c "import importlib.util; print('1' if importlib.util.find_spec('frida') else '0')" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $hasFrida.Trim() -eq "1") {
+                return $exe
+            }
+        } catch {}
+    }
+    if ($candidates.Count -gt 0) { return $candidates[0] }
+    return ""
+}
 function Show-Banner {
     Write-Host ""
     Write-Host "  ePlus AI Toolkit" -ForegroundColor Cyan
@@ -198,11 +227,10 @@ if ($ManageAndroidAccounts) {
     if ($extra.Count -or $Serial -cnotmatch '^[A-Za-z0-9._:/-]{1,90}$') {
         Stop-Workflow "Use -ManageAndroidAccounts with only -Serial <exact-adb-serial>."
     }
-    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $pythonCommand) {
+    $Python = Resolve-ToolkitPython
+    if (-not $Python) {
         Stop-Workflow "Python not found. Install Python 3.10+ and retry."
     }
-    $Python = $pythonCommand.Source
     Push-Location $PSScriptRoot
     try {
         switch (Get-RuntimeValue -LookupArgs @("android-account-settings", "--serial=$Serial")) {
@@ -237,11 +265,11 @@ if (($StartMumu -or $PSBoundParameters.ContainsKey("MumuInstance")) -and ($Tui -
 $useTui = $Tui -or (-not $Cli -and -not $StartMumu -and -not $PSBoundParameters.ContainsKey("MumuInstance") -and -not $PSBoundParameters.ContainsKey("Step") -and
                    -not $AllStages -and -not $SetupOnly -and -not $ListOnly -and -not $Help)
 if ($useTui) {
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    $pythonPath = Resolve-ToolkitPython
+    if (-not $pythonPath) {
         Write-Error "Python is required for the terminal interface."
         exit 1
     }
-    $pythonPath = (Get-Command python -ErrorAction Stop).Source
     $textualInstalled = & $pythonPath -c "import importlib.util; print('1' if importlib.util.find_spec('textual') else '0')"
     if ($textualInstalled -ne "1") {
         Write-Host "Installing Textual for the terminal interface..." -ForegroundColor Cyan
@@ -275,10 +303,10 @@ try {
     if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
     $script:RunLog = Join-Path $logDir ("run-{0}.log" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"))
     Stage "Preflight: Python and Android tools"
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    $Python = Resolve-ToolkitPython
+    if (-not $Python) {
         Stop-Workflow "Python not found. Install Python 3.10+ from python.org, reopen PowerShell, then retry."
     }
-    $Python = (Get-Command python -ErrorAction Stop).Source
     Run-Command $Python @("--version")
 
     $adbCommand = Get-Command adb -ErrorAction SilentlyContinue
