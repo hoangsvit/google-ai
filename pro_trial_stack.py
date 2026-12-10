@@ -248,7 +248,8 @@ def run(serial: str, account: str, *, launch: bool = False,
             if excluded:
                 print("Excluded from checkout (a 15/18-month offer makes the whole "
                       "Google Play checkout fail): "
-                      + ", ".join(item["product"] for item in excluded))
+                      + ", ".join(f"{item['product']} ({months_label(item['months'])})"
+                                  for item in excluded))
             if not selected:
                 print(NOT_OPENED_MARKER)
                 print("[X] Only excluded 15/18-month offers were approved. "
@@ -261,6 +262,16 @@ def run(serial: str, account: str, *, launch: bool = False,
                 return 1
             print(LAUNCHED_MARKER)
             print(f"Checkout opened on Android with {len(selected)} stacked offers.")
+            # Keep the billing session connected until Play reports the
+            # flow result (bounded wait) so the callback is delivered to
+            # the still-running listener instead of being lost when this
+            # process exits right after opening the checkout.
+            waiter = getattr(bridge, "wait_for_purchase_callback", None)
+            if callable(waiter):
+                callback = waiter(timeout=300) or {}
+                if callback:
+                    print(f"Purchase callback from Google Play "
+                          f"(code={callback.get('code')}): {callback.get('message') or ''}".rstrip())
             return 0
     except Exception as exc:  # The engine raises StateError with user-safe text.
         if launch and not launch_started:

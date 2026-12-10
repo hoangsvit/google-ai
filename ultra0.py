@@ -107,6 +107,10 @@ REPORT_DIR = Path("ultra0-report")
 # Set when Play Store could not be started, so callers can report the actual
 # cause (stuck splash, leaked Frida agent) instead of a bare process check.
 VENDING_DIAGNOSIS = ""
+# Logcat-events timestamp captured before a startup attempt; kill events
+# older than this belong to earlier attempts and must not be cited as the
+# cause of the current failure.
+_VENDING_ATTEMPT_MARKER = ""
 
 def report_filename(email: str) -> str:
     """Use the complete account identity without leaking it into filenames.
@@ -303,11 +307,22 @@ def _frida_pids() -> list:
 
 def _frida_port_owner():
     """Listener line for FRIDA_PORT: "" when free, None when ss is unavailable."""
-    out = sh("shell",
-             "command -v ss >/dev/null 2>&1 || { echo __NO_SS__; exit 0; }; "
-             f"ss -ltnp 2>/dev/null | grep -E '[:.]{FRIDA_PORT}[[:space:]]' || true",
-             timeout=15)
-    return None if "__NO_SS__" in out else out.strip()
+    script = ("command -v ss >/dev/null 2>&1 || { echo __NO_SS__; exit 0; }; "
+              f"ss -ltnp 2>/dev/null | grep -E '[:.]{FRIDA_PORT}[[:space:]]' || true")
+    out = sh("shell", script, timeout=15)
+    if "__NO_SS__" in out:
+        return None
+    out = out.strip()
+    if out and "pid=" not in out:
+        # A shell-uid ss cannot name root-owned listeners on su-only
+        # devices; retry in the root context used for launch.
+        try:
+            rooted = sh("shell", f"su -c '{script}'", timeout=15).strip()
+        except (subprocess.TimeoutExpired, RuntimeError):
+            rooted = ""
+        if "pid=" in rooted:
+            out = rooted
+    return out
 
 
 def _reclaim_frida_port(owner: str) -> str:
@@ -318,6 +333,11 @@ def _reclaim_frida_port(owner: str) -> str:
     pid = int(match.group(1))
     cmdline = sh("shell", f"tr '\\000' ' ' < /proc/{pid}/cmdline 2>/dev/null", timeout=10).strip()
     if "frida-server" not in cmdline:
+        return owner
+    exe = sh("shell", f"readlink /proc/{pid}/exe 2>/dev/null || true", timeout=10).strip()
+    if exe and "frida-server" not in exe.rsplit("/", 1)[-1]:
+        warn(f"Port {FRIDA_PORT} holder pid {pid} is not a frida-server binary "
+             f"({exe[:80]}); leaving it alone.")
         return owner
     warn(f"Port {FRIDA_PORT} is held by pid {pid} ({cmdline[:64]}); stopping it.")
     sh("shell", f"kill -9 {pid}")
@@ -431,6 +451,10 @@ def ensure_frida_server():
             output.write(source.read())
         sh("push", str(extracted), FRIDA_REMOTE, timeout=180, check=True)
         sh("shell", f"chmod 755 {FRIDA_REMOTE}", check=True)
+    # Never follow a pre-existing symlink at the predictable log path in
+    # shell-writable /data/local/tmp: remove links (and non-regular files)
+    # so the privileged redirect below creates a fresh regular file.
+    sh("shell", f"if [ -L {FRIDA_LOG} ] || ([ -e {FRIDA_LOG} ] && [ ! -f {FRIDA_LOG} ]); then rm -f {FRIDA_LOG}; fi", timeout=15)
     if "uid=0" in sh("shell", "id"):
         sh("shell", f"nohup {FRIDA_REMOTE} {FRIDA_ARGS} >{FRIDA_LOG} 2>&1 &", timeout=15)
     else:
@@ -513,6 +537,10 @@ def diagnose_vending_startup() -> str:
                 "cannot finish starting. Restart the Android device (not just "
                 "frida-server) and retry.")
     kill_event = next((line for line in lines if "am_kill" in line), "")
+    if kill_event and _VENDING_ATTEMPT_MARKER and kill_event[:18] < _VENDING_ATTEMPT_MARKER:
+        # Kill event predates this startup attempt; citing it would blame
+        # an earlier failure for the current one.
+        kill_event = ""
     if "start timeout" in kill_event:
         return ("Android killed Google Play Store after a start timeout. Restart the "
                 "Android device or clear Play Store data, then retry. Last event: "
@@ -525,8 +553,9 @@ def diagnose_vending_startup() -> str:
 
 def ensure_vending(*, retry_startup: bool = False, restart: bool = False) -> bool:
     """Google Play Store must be running for BillingClient queries to complete."""
-    global VENDING_DIAGNOSIS
+    global VENDING_DIAGNOSIS, _VENDING_ATTEMPT_MARKER
     VENDING_DIAGNOSIS = ""
+    _VENDING_ATTEMPT_MARKER = ""
     if sh("shell", f"pidof {VENDING}"):
         if not restart:
             ok("Google Play Store process is running")
@@ -540,6 +569,11 @@ def ensure_vending(*, retry_startup: bool = False, restart: bool = False) -> boo
             sh("shell", f"am force-stop {VENDING}", timeout=15, check=True)
     else:
         warn("Google Play Store is not running; attempting to start it...")
+    try:
+        marker_out = sh("shell", "logcat -d -b events -t 1 2>/dev/null", timeout=10).strip()
+        _VENDING_ATTEMPT_MARKER = marker_out.splitlines()[-1][:18] if marker_out else ""
+    except (subprocess.TimeoutExpired, RuntimeError):
+        _VENDING_ATTEMPT_MARKER = ""
     for attempt in range(2 if retry_startup else 1):
         if attempt:
             warn("Google Play Store did not start during the offer check; restarting it once.")
@@ -689,12 +723,14 @@ def nodes(xml: str):
         d = re.search(r'content-desc="([^"]*)"', s)
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s)
         c = re.search(r'class="([^"]*)"', s)
+        p = re.search(r'package="([^"]*)"', s)
         if not b:
             continue
         yield {
             "text": (t.group(1) if t else "") or "",
             "desc": (d.group(1) if d else "") or "",
             "cls": (c.group(1) if c else "") or "",
+            "pkg": (p.group(1) if p else "") or "",
             "x": (int(b.group(1)) + int(b.group(3))) // 2,
             "y": (int(b.group(2)) + int(b.group(4))) // 2,
         }
@@ -1123,6 +1159,10 @@ def _active_account_emails(node_list) -> set[str]:
     """
     active = set()
     for n in node_list:
+        # Real dumps always carry the owning package; only trust labels
+        # from Play Store itself. Unit fixtures may omit the key.
+        if n.get("pkg") not in (None, "", VENDING):
+            continue
         if _ACTIVE_ACCOUNT_PREFIX_RE.match(n["desc"]):
             active.update(_emails_in_text(n["desc"]))
     return active
@@ -1156,11 +1196,9 @@ def current_play_account(*, restart: bool = False) -> str:
     # A just-restarted Play Store may still show its splash screen, which
     # has neither an active-profile node nor the account-settings entry.
     # Poll briefly instead of failing closed on a not-yet-rendered UI.
-    # (Restart path only; a visible settings entry goes straight to the
-    # tap path below.)
+    # (Restart path only; the tap path below runs after polling.)
     attempts = 0
-    while (restart and not active and attempts < 4
-           and not any(is_account_settings(n["desc"]) for n in profile_nodes)):
+    while restart and not active and attempts < 4:
         time.sleep(2)
         attempts += 1
         xml = ui_xml()
@@ -1174,7 +1212,7 @@ def current_play_account(*, restart: bool = False) -> str:
         warn("Conflicting active Play Store profiles. Select the intended profile manually and repeat Step 1.")
         return ""
     for n in profile_nodes:
-        if is_account_settings(n["desc"]):
+        if n.get("pkg") in (None, "", VENDING) and is_account_settings(n["desc"]):
             tap(n["x"], n["y"])
             time.sleep(3)
             opened_profile = True
@@ -1184,10 +1222,9 @@ def current_play_account(*, restart: bool = False) -> str:
     # billing. Never infer identity from the first arbitrary UI node,
     # unless that node explicitly labels the active profile.
     emails = set()
-    signed_in = set()
-    for n in nodes(ui_xml()):
-        if _ACTIVE_ACCOUNT_PREFIX_RE.match(n["desc"]):
-            signed_in.update(_emails_in_text(n["desc"]))
+    fallback_nodes = list(nodes(ui_xml()))
+    signed_in = _active_account_emails(fallback_nodes)
+    for n in fallback_nodes:
         for email in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
                                 n["desc"] + " " + n["text"]):
             emails.add(email.lower())

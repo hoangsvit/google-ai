@@ -77,7 +77,7 @@ class MacPlayStoreRestartTests(unittest.TestCase):
             with self.subTest(initial=initial), \
                  patch.object(mod.sys, "platform", "darwin"), \
                  patch.object(mod, "_capture_ui_once", return_value=initial), \
-                 patch.object(mod, "sh", side_effect=["4321"] + ([""] if back else []) + ["", "4321"]) as adb, \
+                 patch.object(mod, "sh", side_effect=["4321"] + ([""] if back else []) + ["", "", "4321"]) as adb, \
                  patch.object(mod.time, "sleep"):
                 self.assertTrue(mod.ensure_vending(retry_startup=True, restart=True))
             commands = [invocation.args[1] for invocation in adb.call_args_list]

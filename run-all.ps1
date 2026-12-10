@@ -84,8 +84,8 @@ function Resolve-ToolkitPython {
     }
     foreach ($exe in $candidates) {
         try {
-            $hasFrida = & $exe -c "import importlib.util; print('1' if importlib.util.find_spec('frida') else '0')" 2>$null
-            if ($LASTEXITCODE -eq 0 -and $hasFrida.Trim() -eq "1") {
+            $fridaVersion = & $exe -c "import frida; print(getattr(frida, '__version__', ''))" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $fridaVersion.Trim() -eq "16.5.9") {
                 return $exe
             }
         } catch {}

@@ -141,13 +141,14 @@ class DeviceDiagnosticsTests(unittest.TestCase):
     def test_catalog_restarts_play_store_even_when_running(self):
         with (
             patch.object(mod.sys, "platform", "win32"),
-            patch.object(mod, "sh", side_effect=["1234", "", "", "5678"]) as adb,
+            patch.object(mod, "sh", side_effect=["1234", "", "", "", "5678"]) as adb,
             patch.object(mod.time, "sleep"),
         ):
             self.assertTrue(mod.ensure_vending(retry_startup=True, restart=True))
         self.assertEqual(adb.call_args_list, [
             call("shell", f"pidof {mod.VENDING}"),
             call("shell", f"am force-stop {mod.VENDING}", timeout=15, check=True),
+            call("shell", "logcat -d -b events -t 1 2>/dev/null", timeout=10),
             call("shell", f"monkey -p {mod.VENDING} -c android.intent.category.LAUNCHER 1", timeout=30),
             call("shell", f"pidof {mod.VENDING}"),
         ])
@@ -192,18 +193,22 @@ class DeviceDiagnosticsTests(unittest.TestCase):
 
     def test_restart_poll_waits_for_play_store_splash_to_clear(self):
         # A freshly restarted Play Store can still show its splash screen
-        # (no account nodes at all). The restart path polls briefly
-        # instead of failing closed on the not-yet-rendered UI.
+        # (no account nodes at all), or a settings entry whose profile has
+        # not rendered yet. The restart path polls briefly instead of
+        # failing closed or tapping into a not-yet-ready UI.
+        settings = [{"desc": "Account and settings", "text": "", "x": 1, "y": 2}]
         with patch.object(mod.sys, "platform", "win32"), \
              patch.object(mod, "sh", return_value=""), \
              patch.object(mod, "_launch_package_ui", return_value=True), \
              patch.object(mod.time, "sleep"), \
+             patch.object(mod, "tap") as tap, \
              patch.object(mod, "ui_xml",
                           return_value='<node package="com.android.vending"/>') as ui, \
              patch.object(mod, "nodes", side_effect=[
-                 [], [{"desc": "Google Account: selected@example.test"}]]):
+                 settings, [{"desc": "Google Account: selected@example.test"}]]):
             self.assertEqual(mod.current_play_account(restart=True), "selected@example.test")
         self.assertEqual(ui.call_count, 2)
+        tap.assert_not_called()
 
     def test_signed_in_profile_in_fallback_dump_identifies_account(self):
         # The first dump has no profile node (UI still rendering); the
@@ -219,6 +224,30 @@ class DeviceDiagnosticsTests(unittest.TestCase):
              patch.object(mod, "tap") as tap:
             self.assertEqual(mod.current_play_account(), "selected@example.com")
         tap.assert_not_called()
+
+    def test_signed_in_label_from_other_package_is_not_trusted(self):
+        with patch.object(mod, "ui_xml", side_effect=[
+                 '<node package="com.android.vending"/>',
+                 '<node package="com.android.vending"/>']), \
+             patch.object(mod, "nodes", side_effect=[
+                 [{"desc": "", "text": "", "pkg": "com.android.vending"}],
+                 [{"desc": "Signed in as Selected User selected@example.com",
+                   "text": "", "pkg": "com.example.other"}]]), \
+             patch.object(mod, "tap") as tap:
+            self.assertEqual(mod.current_play_account(), "")
+        tap.assert_not_called()
+
+    def test_diagnose_ignores_kill_event_older_than_attempt_marker(self):
+        old = ("12-10 19:00:00.000  1304  1317 I am_kill: [0,1234,com.android.vending,0,"
+               "start timeout,123456]")
+        with patch.object(mod, "_VENDING_ATTEMPT_MARKER", "12-10 20:00:00.000"), \
+             patch.object(mod, "sh", return_value=old):
+            self.assertEqual("", mod.diagnose_vending_startup())
+        recent = ("12-10 20:05:00.000  1304  1317 I am_kill: [0,1234,com.android.vending,0,"
+                  "start timeout,123456]")
+        with patch.object(mod, "_VENDING_ATTEMPT_MARKER", "12-10 20:00:00.000"), \
+             patch.object(mod, "sh", return_value=recent):
+            self.assertIn("start timeout", mod.diagnose_vending_startup())
 
     def test_unknown_account_fails_closed_without_launching(self):
         with patch.object(mod, "current_play_account", return_value=""), \

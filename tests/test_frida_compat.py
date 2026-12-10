@@ -61,6 +61,7 @@ class FridaCompatibilityTests(unittest.TestCase):
             if "/proc/[0-9]*" in command: return ""
             if "27042" in command: return ""
             if "--version" in command: return "16.5.9"
+            if "[ -L" in command: return ""
             if command == "kill 4123": state["pid"] = ""; return ""
             if command == "id": return "uid=0(root)"
             if "nohup " in command:
@@ -87,6 +88,7 @@ class FridaCompatibilityTests(unittest.TestCase):
             if "27042" in command: return ""
             if "--version" in command: return state["version"]
             if "getprop ro.product.cpu.abi" in command: return "x86_64"
+            if "[ -L" in command: return ""
             if "kill 4123" in command: state["pid"] = ""; return ""
             if args[0] == "push":
                 state["pushed"] = True
@@ -116,6 +118,7 @@ class FridaCompatibilityTests(unittest.TestCase):
             if "pidof frida-server" in command: return state["pidof"]
             if "27042" in command: return state["port"]
             if "--version" in command: return state["version"]
+            if "[ -L" in command: return ""
             if command == "kill 23388":
                 state["stray"] = ""
                 state["port"] = ""
@@ -164,6 +167,32 @@ class FridaCompatibilityTests(unittest.TestCase):
             self.assertTrue(mod._frida_preload_disabled([4123]))
         with patch.object(mod, "sh", return_value="frida-server -D "):
             self.assertFalse(mod._frida_preload_disabled([4123]))
+
+    def test_plan_a_server_start_disables_preload(self):
+        source = (Path(__file__).resolve().parents[1] / "plan_a_device.py").read_text(encoding="utf-8")
+        self.assertIn("-P -l 0.0.0.0", source)
+
+    def test_port_owner_retries_with_su_when_pid_hidden(self):
+        plain = 'LISTEN 0 4096 0.0.0.0:27042 0.0.0.0:* users:(("frida-server",fd=3))'
+        rooted = 'LISTEN 0 4096 0.0.0.0:27042 0.0.0.0:* users:(("frida-server",pid=77,fd=3))'
+        def shell(*args, **kwargs):
+            command = args[-1]
+            if command.startswith("su -c"): return rooted
+            if "27042" in command: return plain
+            raise AssertionError(args)
+        with patch.object(mod, "sh", side_effect=shell):
+            self.assertEqual(rooted, mod._frida_port_owner())
+
+    def test_reclaim_refuses_non_frida_executable(self):
+        owner = 'LISTEN 0 0.0.0.0:27042 users:(("other",pid=55,fd=3))'
+        def shell(*args, **kwargs):
+            command = args[-1]
+            if "/proc/55/cmdline" in command: return "frida-server -P -D "
+            if "readlink /proc/55/exe" in command: return "/system/bin/some-other-server"
+            raise AssertionError(args)
+        with patch.object(mod, "sh", side_effect=shell) as adb:
+            self.assertEqual(owner, mod._reclaim_frida_port(owner))
+            self.assertFalse(any("kill" in c.args[-1] for c in adb.call_args_list))
 
     def test_unidentified_port_conflict_is_reported(self):
         def shell(*args, **kwargs):

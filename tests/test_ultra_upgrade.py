@@ -358,6 +358,8 @@ class UltraUpgradeTests(unittest.TestCase):
 
         self.assertIn("clientRef.endConnection()", FRIDA_JS)
         self.assertIn('message.action === "shutdown"', FRIDA_JS)
+        self.assertIn('S({ev: "shutdown", ok: ok, message: error})', FRIDA_JS)
+        self.assertIn('if (message.action === "shutdown") handle(message);', FRIDA_JS)
 
     def test_bridge_exit_ends_connection_before_unload_after_launch(self):
         # After a billing flow is launched, __exit__ must post "shutdown"
@@ -386,6 +388,19 @@ class UltraUpgradeTests(unittest.TestCase):
         self.assertEqual(2, len(order))
         self.assertEqual({"type": "command", "action": "shutdown"}, order[0][1])
         self.assertEqual(("unload", None), order[1])
+
+    def test_wait_for_purchase_callback_returns_payload_or_empty_on_timeout(self):
+        from multiline_ultra import FridaBridge
+
+        bridge = FridaBridge.__new__(FridaBridge)
+        bridge.events = {}
+        bridge.payloads = {"purchase_cb": {"code": 0, "message": ""}}
+        bridge.timeout = 5
+        self.assertEqual({"code": 0, "message": ""},
+                         bridge.wait_for_purchase_callback(timeout=1))
+
+        bridge.payloads = {}
+        self.assertEqual({}, bridge.wait_for_purchase_callback(timeout=0.05))
 
     def test_upgrade_method_labels(self):
         expected = {

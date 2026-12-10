@@ -191,9 +191,14 @@ class LogViewerModal(ModalScreen[None]):
 
     @on(Button.Pressed, "#modal_copy_log")
     def copy_pressed(self) -> None:
+        if not self._log_text.strip():
+            self.query_one("#log_modal_title", Static).update("Log is empty — nothing to copy.")
+            return
         text = self.query_one("#log_modal_text", TextArea).text
-        self.app._copy_text_to_clipboard(text)
-        self.query_one("#log_modal_title", Static).update("Copied full log to clipboard!")
+        if self.app._copy_text_to_clipboard(text):
+            self.query_one("#log_modal_title", Static).update("Copied full log to clipboard!")
+        else:
+            self.query_one("#log_modal_title", Static).update("Copy failed — select the text and press Ctrl+C.")
 
     @on(Button.Pressed, "#modal_close_log")
     def close_pressed(self) -> None:
@@ -3201,16 +3206,20 @@ class GoogleAITUI(App[None]):
     def debug_pressed(self) -> None:
         self.action_toggle_debug()
 
-    def _copy_text_to_clipboard(self, text: str) -> None:
+    def _copy_text_to_clipboard(self, text: str) -> bool:
+        copied = False
         try:
             self.copy_to_clipboard(text)
+            copied = True
         except Exception:
-            pass
+            copied = False
         if sys.platform.startswith("win"):
             try:
-                subprocess.run(["clip.exe"], input=text, text=True, encoding="utf-8", errors="replace", check=False)
+                result = subprocess.run(["clip.exe"], input=text, text=True, encoding="utf-8", errors="replace", check=False)
+                copied = copied or result.returncode == 0
             except Exception:
                 pass
+        return copied
 
     def _append_debug_file(self, line: str) -> None:
         try:
@@ -3218,8 +3227,15 @@ class GoogleAITUI(App[None]):
             log_dir.mkdir(parents=True, exist_ok=True)
             log_file = log_dir / "tui-debug.log"
             stamp = datetime.now().strftime("%H:%M:%S")
+            # The debug file outlives the session: never persist raw
+            # account/device identifiers that the widget view redacts.
+            safe_line = redact_diagnostic(line, self._checked_device, source=line)
+            if log_file.exists() and log_file.stat().st_size > 1_000_000:
+                kept = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-5000:]
+                log_file.write_text("".join(kept_line + "\n" for kept_line in kept),
+                                    encoding="utf-8", errors="replace")
             with log_file.open("a", encoding="utf-8", errors="replace") as f:
-                f.write(f"[{stamp}] {line}\n")
+                f.write(f"[{stamp}] {safe_line}\n")
         except Exception:
             pass
 
@@ -3239,8 +3255,10 @@ class GoogleAITUI(App[None]):
         if not text:
             self._set_message("Technical log is empty.")
             return
-        self._copy_text_to_clipboard(text)
-        self._set_message(f"Copied {len(self._last_output)} log lines to clipboard (also saved in logs/tui-debug.log).")
+        if self._copy_text_to_clipboard(text):
+            self._set_message(f"Copied {len(self._last_output)} log lines to clipboard (also saved in logs/tui-debug.log).")
+        else:
+            self._set_message("Copy failed — select the log text and copy manually.")
 
     @on(Button.Pressed, "#select_log")
     def select_log_pressed(self) -> None:

@@ -413,12 +413,13 @@ function shutdown() {
   // still arrive after checkout closes and invoke the Frida listener,
   // crashing Google One in freed agent memory (SIGSEGV in the injected
   // billingclient receiver, observed 2026-12-10 19:35).
+  var ok = true, error = "";
   try {
     L(dexLoader);
     if (clientRef) clientRef.endConnection();
-  } catch (_) {}
+  } catch (e) { ok = false; error = String(e); }
   billingReady = false;
-  S({ev: "shutdown"});
+  S({ev: "shutdown", ok: ok, message: error});
 }
 
 function handle(message) {
@@ -431,7 +432,10 @@ function handle(message) {
 }
 
 function commandHandler(message) {
-  if (!billingReady) pending.push(message);
+  // Shutdown must run even before billing reports ready; otherwise it
+  // sits in the pending queue while the host unloads this script.
+  if (message.action === "shutdown") handle(message);
+  else if (!billingReady) pending.push(message);
   else handle(message);
   recv("command", commandHandler);
 }
@@ -860,6 +864,10 @@ class FridaBridge:
                 self.payloads.pop("shutdown", None)
                 self.script.post({"type": "command", "action": "shutdown"})
                 waiter.wait(3)
+                payload = self.payloads.get("shutdown") or {}
+                if payload.get("ok") is False:
+                    print("Billing cleanup reported an error: %s"
+                          % payload.get("message", ""), flush=True)
             except Exception:
                 pass
         if self.script:
@@ -933,6 +941,19 @@ class FridaBridge:
         # end the BillingClient connection before unloading either way.
         self._flow_launched = True
         return self._wait("launched")
+
+    def wait_for_purchase_callback(self, timeout=None):
+        """Wait for the PurchasesUpdatedListener callback, if one arrives.
+
+        Interactive launch flows should call this while the user completes
+        checkout on the device: the callback is only delivered to the
+        still-connected listener, and ending the session first can turn
+        the result into a generic billing-unavailable error.
+        """
+        waiter = self.events.setdefault("purchase_cb", threading.Event())
+        if "purchase_cb" not in self.payloads:
+            waiter.wait(self.timeout if timeout is None else timeout)
+        return self.payloads.get("purchase_cb") or {}
 
     def verify(self):
         if not self.device:
