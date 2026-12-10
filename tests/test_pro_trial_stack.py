@@ -187,6 +187,29 @@ class RunTests(unittest.TestCase):
         self.assertEqual(["g1.2tb.ai.6months_eft"], message["expectedProducts"])
         self.assertIn(stack.LAUNCHED_MARKER, text)
 
+    def test_launch_excludes_15_and_18_month_offers_from_bundle(self):
+        """15/18-month offers poison the whole checkout, so they are
+        dropped at launch even when approved (docs/ultra-bundle-checkout.md)."""
+        rows = [row("g1.2tb.ai.15months_eft", period="P15M"),
+                row("g1.2tb.ai.18months_eft", period="P18M"),
+                row("g1.2tb.ai.6months_eft")]
+        bridge = FakeBridge(rows)
+        code, text, _ = run_stack(bridge, launch=True, approved={
+            "g1.2tb.ai.15months_eft", "g1.2tb.ai.18months_eft", "g1.2tb.ai.6months_eft"})
+        self.assertEqual(0, code)
+        self.assertEqual(["g1.2tb.ai.6months_eft"], bridge.launched[0]["expectedProducts"])
+        self.assertIn("Excluded from checkout", text)
+        self.assertIn(stack.LAUNCHED_MARKER, text)
+
+    def test_launch_with_only_excluded_offers_never_opens_checkout(self):
+        bridge = FakeBridge([row("g1.2tb.ai.15months_eft", period="P15M")])
+        code, text, _ = run_stack(bridge, launch=True,
+                                  approved={"g1.2tb.ai.15months_eft"})
+        self.assertEqual(1, code)
+        self.assertEqual([], bridge.launched)
+        self.assertIn(stack.NOT_OPENED_MARKER, text)
+        self.assertIn("Excluded from checkout", text)
+
     def test_launch_refuses_when_approved_product_is_no_longer_observed(self):
         bridge = FakeBridge(self.ROWS)
         code, text, _ = run_stack(bridge, launch=True, approved={"g1.2tb.ai.12months_eft"})

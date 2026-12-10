@@ -8,9 +8,12 @@ Google Play account:
                pricing phase is zero-priced. Opens no checkout.
 * ``--launch`` Query again and, only if the approved product IDs are a
                non-empty subset of the currently observed zero-priced set,
-               open ONE Google Play checkout that contains exactly the
-               approved offers. The user still has to tap Subscribe in
-               Google Play. Nothing is purchased by this script.
+               open ONE Google Play checkout with the approved offers,
+               except 15/18-month offers, which are dropped because
+               either one makes the whole checkout fail (see
+               docs/ultra-bundle-checkout.md). The user still has to tap
+               Subscribe in Google Play. Nothing is purchased by this
+               script.
 
 The shared Frida billing bridge is reused with account and device verification;
 this module does not reimplement any Android, Frida or billing logic. Offer
@@ -36,6 +39,16 @@ LAUNCHED_MARKER = "EPLUS_PRO_STACK_LAUNCHED"
 CHANGED_MARKER = "EPLUS_PRO_STACK_CHANGED"
 NOT_OPENED_MARKER = "EPLUS_PRO_STACK_NOT_OPENED"
 MAX_TRIALS = len(PRO_PRODUCTS)
+
+# Archive finding (see docs/ultra-bundle-checkout.md): a 15- or 18-month
+# trial offer makes the WHOLE Google Play checkout fail with a generic
+# billing error, so these are dropped at launch even when the user
+# approved them in the review step. The scan still lists them.
+EXCLUDED_LAUNCH_PRODUCTS = frozenset({
+    "g1.2tb.ai.15months_eft",
+    "g1.2tb.ai.18months_eft",
+})
+EXCLUDED_LAUNCH_MONTHS = (15.0, 18.0)
 
 _PERIOD_RE = re.compile(r"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?")
 _PRODUCT_RE = SKU_RE
@@ -106,6 +119,13 @@ def select_free_trials(rows: object) -> list[dict]:
         })
     trials.sort(key=lambda item: (item["months"], item["product"]))
     return trials
+
+
+def launch_excluded(trial: dict) -> bool:
+    """True for 15/18-month offers, which poison the whole checkout bundle."""
+    return (trial.get("product") in EXCLUDED_LAUNCH_PRODUCTS
+            or any(abs(float(trial.get("months") or 0) - months) < 0.01
+                   for months in EXCLUDED_LAUNCH_MONTHS))
 
 
 def _active_play_products(bridge) -> set[str]:
@@ -223,6 +243,17 @@ def run(serial: str, account: str, *, launch: bool = False,
                       "No checkout was opened. Scan again and review the new list.")
                 return 2
             selected = [item for item in trials if item["product"] in approved]
+            excluded = [item for item in selected if launch_excluded(item)]
+            selected = [item for item in selected if not launch_excluded(item)]
+            if excluded:
+                print("Excluded from checkout (a 15/18-month offer makes the whole "
+                      "Google Play checkout fail): "
+                      + ", ".join(item["product"] for item in excluded))
+            if not selected:
+                print(NOT_OPENED_MARKER)
+                print("[X] Only excluded 15/18-month offers were approved. "
+                      "Scan again and approve a shorter offer.")
+                return 1
             launch_started = True
             result = bridge.launch(build_launch_message(selected)) or {}
             if result.get("code") not in (0, "0"):
