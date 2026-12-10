@@ -59,7 +59,7 @@ from ui_components import (
     COMPONENT_CSS, AlertBanner, AppButton, FooterKeyButton, GuideCard,
     PanelCard, SegmentedTabs, StatusBadge, StatusCard, TabButton,
 )
-from ultra_checkout import parse_scan, approval_digest, review_text, LAUNCHED, CHANGED, ULTRA, ULTRA_LABELS, AFTER_LAUNCH
+from ultra_checkout import ULTRA
 
 STEP_TITLES = ("Environment", "Available offers", "30 GB + Gmail Add-on", "Add Ultra", "Remove 30 GB")
 
@@ -1253,7 +1253,7 @@ class GoogleAITUI(App[None]):
     #settings_banner_prefix { width: auto; color: #7dd3fc; text-wrap: nowrap; }
     #update_status { width: 1fr; height: auto; color: #cbd9e6; }
     #pro_new_badge { margin: 1 0 1 1; }
-    #pro_meta_hint { text-align: right; color: #68829b; }
+    #pro_meta_hint, #ultra_meta_hint { text-align: right; color: #68829b; }
     #history { display: none; background: #0c131d; border: round #1f3348; padding: 0 1; margin-top: 1; color: #9cb3c9; }
     #history_toggle { width: auto; }
     #status_header { margin-top: 0; height: auto; }
@@ -1263,7 +1263,7 @@ class GoogleAITUI(App[None]):
     #elapsed { width: auto; color: #7dd3fc; }
     #activity { color: #7dd3fc; display: none; margin-top: 1; }
     #state, #message, #activity { height: auto; }
-    #reload, #settings_start_mumu, #upgrade_existing { width: auto; padding: 0 1; }
+    #reload, #settings_start_mumu { width: auto; padding: 0 1; }
     #review_step2 { display: none; }
     #nav_home, #nav_quick, #advanced, #sequence, #run_all { display: none; }
     #quickstart.checking:disabled, #run.checking:disabled {
@@ -1273,9 +1273,6 @@ class GoogleAITUI(App[None]):
     #welcome_panel #ultra_scan_stop, #pro_group #pro_scan_stop {
         display: none; width: 18; margin-left: 1;
     }
-    #ultra_product { width: 1fr; margin: 0; }
-    #ultra_product > SelectCurrent { border: round #25384f; background: #0c131d; padding: 0 1; }
-    #ultra_product:focus > SelectCurrent { border: round #38bdf8; }
     #progress { display: none; }
     #refresh_offers { display: none; width: 100%; }
     #workflow_actions { display: none; height: auto; margin-top: 1; }
@@ -1345,7 +1342,8 @@ class GoogleAITUI(App[None]):
     Screen.compact .group_panel { max-height: 9; overflow-y: auto; padding: 0 1; margin-bottom: 0; }
     Screen.compact .ep-tabs { margin: 1 0 0 0; }
     Screen.tiny .ep-slot-cta { width: 17; min-width: 17; }
-    Screen.tiny #settings_banner_prefix, Screen.tiny #stage_settings, Screen.tiny #pro_meta_hint { display: none; }
+    Screen.tiny #upgrade_existing { width: 24; min-width: 24; }
+    Screen.tiny #settings_banner_prefix, Screen.tiny #stage_settings, Screen.tiny #pro_meta_hint, Screen.tiny #ultra_meta_hint { display: none; }
     Screen.tiny #settings_actions {
         width: 100%; height: auto; layout: grid; grid-size: 2; grid-gutter: 0 1;
     }
@@ -1505,20 +1503,20 @@ class GoogleAITUI(App[None]):
                         yield Static("ULTRA", id="welcome")
                         yield Static("Choose a step to manage Ultra on the selected Play account.", id="quick_hint")
                         with Horizontal(id="ultra_direct_row", classes="ep-slot-top"):
-                            yield Select(
-                                [(display_plan_name(sku), sku) for sku in ULTRA_LABELS],
-                                value=ULTRA,
-                                allow_blank=False,
-                                id="ultra_product",
+                            yield Static(
+                                "[b]Upgrade Pro to Ultra[/b]\n"
+                                "[#8fa8c2]Scans active Pro & Ultra 20/30 TB · Review before checkout[/]",
+                                id="ultra_lead", classes="ep-slot-lead",
                             )
-                            yield AppButton("Run this step", tone="primary", id="ultra_checkout", classes="ep-slot-cta")
+                            yield AppButton("Upgrade existing Pro", tone="primary", id="upgrade_existing", classes="ep-slot-cta")
                             yield AppButton("Stop scan", tone="warning", id="ultra_scan_stop")
-                        yield AlertBanner("▲ Paid Ultra · Full price may be charged. Refunds are not guaranteed.",
-                                          tone="warn", id="ultra_warning", classes="ep-slot-banner", markup=False)
+                        yield AlertBanner(
+                            "▲ Paid checkout · Requires active auto-renewing Pro plan. Refunds are not guaranteed.",
+                            tone="warn", id="ultra_warning", classes="ep-slot-banner", markup=False,
+                        )
                         with Horizontal(id="ultra_meta_row", classes="ep-slot-footer"):
                             yield StatusBadge("Ultra · Ready", aligned=True, id="stage_ultra_direct")
-                            with Horizontal(id="ultra_method_row", classes="ep-slot-actions"):
-                                yield AppButton("Upgrade existing Pro", tone="neutral", compact_inline=True, id="upgrade_existing")
+                            yield Static("Pick 20 TB or 30 TB in review", id="ultra_meta_hint", classes="ep-meta-text")
                         with Horizontal(id="progress"):
                             for stage in STAGES[2:]:
                                 yield Static(f"○  {stage.number - 1} · Pending", id=f"stage_{stage.number}")
@@ -2266,10 +2264,8 @@ class GoogleAITUI(App[None]):
         self._update_run_mode()
 
     def _update_run_mode(self) -> None:
-        if len(self.query("#ultra_checkout")):
+        if len(self.query("#upgrade_existing")):
             disabled = self.busy or self._diagnosing or self._accounts_loading
-            self.query_one("#ultra_checkout", Button).disabled = disabled
-            self.query_one("#ultra_product", Select).disabled = disabled
             if len(self.query("#advanced_toggle")):
                 self.query_one("#advanced_toggle", Button).disabled = disabled
             self.query_one("#upgrade_existing", Button).disabled = disabled
@@ -2687,7 +2683,7 @@ class GoogleAITUI(App[None]):
         self._started_at = time.monotonic()
         self._last_activity_at = None
         controls = [self.query_one(selector) for selector in (
-            "#stack_pro_step", "#stack_pro_label", "#settings_environment", "#ultra_checkout", "#ultra_product", "#advanced_toggle", "#upgrade_existing",
+            "#stack_pro_step", "#stack_pro_label", "#settings_environment", "#ultra_lead", "#upgrade_existing",
             "#review_step2", "#quickstart", "#choose_account", "#diagnose",
             "#run", "#refresh_offers", "#step", "#next",
         )]
@@ -2986,26 +2982,6 @@ class GoogleAITUI(App[None]):
         tone = {"Ready": "ok", "Completed": "ok", "Scanning": "warn", "Review": "warn", "Failed": "err"}.get(state, "")
         self._set_tone(badge, tone)
 
-    @on(Select.Changed, "#ultra_product")
-    def ultra_product_changed(self) -> None:
-        if not self.busy and not self._diagnosing:
-            self._set_ultra_state("Ready")
-
-    @on(Button.Pressed, "#ultra_checkout")
-    def ultra_checkout_pressed(self) -> None:
-        if self.busy or self._diagnosing or self._accounts_loading:
-            return
-        product = self.query_one("#ultra_product", Select).value
-        if product not in ULTRA_LABELS:
-            return
-        self._set_ultra_state("Scanning")
-        previous, controls = self._lock_pro_controls(
-            "Prepare Ultra checkout", "Checking active Play account and price. No checkout opened.",
-            ultra=True, scanning=True,
-        )
-        self._begin_scan("Ultra")
-        self.run_ultra_checkout(None, None, None, previous, controls, product)
-
     # -- Stoppable read-only scans (Ultra and Pro) ---------------------------
     # Only scans that cannot open checkout get a Stop button. Opening checkout
     # is never interrupted because its remote outcome would be unknown.
@@ -3068,11 +3044,11 @@ class GoogleAITUI(App[None]):
                 visible = "Ultra scan completed."
             elif line.startswith(PRO_STACK_SCAN_MARKER):
                 visible = "Pro scan completed."
-            elif line in (LAUNCHED, UPGRADE_LAUNCHED):
+            elif line in ("EPLUS_ULTRA_LAUNCHED", UPGRADE_LAUNCHED):
                 visible = "Ultra checkout launch requested on Android."
             elif line == PRO_STACK_LAUNCHED_MARKER:
                 visible = "Pro checkout launch requested on Android."
-            elif line in (CHANGED, UPGRADE_CHANGED):
+            elif line in ("EPLUS_ULTRA_CHANGED", UPGRADE_CHANGED):
                 visible = "Ultra offers or subscription changed since review."
             elif line == PRO_STACK_CHANGED_MARKER:
                 visible = "Pro offers changed since review."
@@ -3214,71 +3190,9 @@ class GoogleAITUI(App[None]):
             pass
         return ok, output, serial, account, profile_issue
 
-    @work(thread=True, exclusive=True, group="ultra-bundle-checkout")
-    def run_ultra_checkout(self, serial, account, approved, previous, controls, product) -> None:
-        scanning = approved is None
-        args = ["--product", product, *(["--approve", approved] if approved else ["--scan"])]
-        ok, output, serial, account, profile_issue = self._execute_ultra_command(
-            "ultra_checkout.py", args, scanning=scanning, timeout_label="Ultra checkout process",
-            serial=serial, account=account,
-        )
-        self.call_from_thread(self.ultra_checkout_finished, ok, output, serial, account, approved, previous, controls, product,
-                              profile_issue=profile_issue)
-
-    def ultra_checkout_finished(self, ok, output, serial, account, approved, previous, controls, product,
-                                *, profile_issue: str | None = None) -> None:
-        stopped = self._finish_scan() if approved is None else False
-        if not self._end_pro_action(previous, controls):
-            return
-        if stopped:
-            self._scan_stopped("Ultra")
-            return
-        if approved:
-            if ok and LAUNCHED in output.splitlines():
-                self._set_ultra_state("Completed")
-                self._set_status("Ultra · Checkout opened")
-                self._set_message(escape(AFTER_LAUNCH))
-            elif CHANGED in output.splitlines():
-                self._set_ultra_state("Failed")
-                self._set_status("Ultra · Offers changed")
-                self._set_message("No checkout opened. Run this step again and review the new bundle and price.")
-            else:
-                self._set_ultra_state("Failed")
-                status, message, _ = self._ultra_failure(output, launching=True)
-                self._set_status(status)
-                self._set_message(message)
-            return
-        if profile_issue is not None:
-            self._handle_ultra_profile_issue(profile_issue)
-            return
-        rows = parse_scan(output) if ok else None
-        if not rows or rows[-1]["product"] != product:
-            self._set_ultra_state("Failed")
-            status, message, notice = self._ultra_failure(output, launching=False)
-            self._set_status(status)
-            self._set_message(message)
-            if notice is not None:
-                self.push_screen(SetupNotice(*notice))
-            return
-        self._set_ultra_state("Review")
-        self._set_status("Ultra · Review prices")
-        def confirmed(accepted: bool) -> None:
-            if not accepted or self.busy or self._exit_after_step:
-                self._set_ultra_state("Ready")
-                self._set_status("Ultra · Review cancelled")
-                self._set_message("Review cancelled. No checkout opened.")
-                return
-            step, locks = self._lock_pro_controls(
-                "Open Ultra checkout", "Opening Android checkout (cannot stop mid-launch; Q Quit waits).", ultra=True)
-            self.run_ultra_checkout(serial, account, approval_digest(rows), step, locks, product)
-        self.push_screen(Approval("Review Ultra checkout (paid)", escape(review_text(rows, mask_email(account)))), confirmed)
-
     def _start_pro_to_ultra_scan(self) -> None:
         if self.busy or self._diagnosing or self._accounts_loading:
             return
-        preferred = self.query_one("#ultra_product", Select).value
-        if preferred not in ULTRA_LABELS:
-            preferred = ULTRA
         self._set_ultra_state("Scanning")
         previous, controls = self._lock_pro_controls(
             "Scan Pro -> Ultra upgrade",
@@ -3286,7 +3200,7 @@ class GoogleAITUI(App[None]):
             ultra=True, scanning=True,
         )
         self._begin_scan("Ultra")
-        self.run_ultra_upgrade(None, None, preferred, None, None, previous, controls)
+        self.run_ultra_upgrade(None, None, ULTRA, None, None, previous, controls)
 
     @work(thread=True, exclusive=True, group="ultra-pro-upgrade")
     def run_ultra_upgrade(self, serial, account, product, source_product, approved, previous, controls,
@@ -3530,7 +3444,7 @@ class GoogleAITUI(App[None]):
         stop = self.query_one("#stop", Button)
         ultra = self.query_one("#ultra_stop", Button)
         ultra_scan = self.query_one("#ultra_scan_stop", Button)
-        ultra_checkout = self.query_one("#ultra_checkout", Button)
+        ultra_upgrade = self.query_one("#upgrade_existing", Button)
         pro_scan = self.query_one("#pro_scan_stop", Button)
         pro_step = self.query_one("#stack_pro_step", Button)
         active = self.busy and self.current_step is not None and self.current_step >= 2
@@ -3543,15 +3457,15 @@ class GoogleAITUI(App[None]):
         ultra.disabled = stop.disabled
         ultra.label = stop.label
         stop_label = "Stopping..." if self._scan_cancel else "Stop scan"
-        for scan_button, start_button, scan_active, is_opening in (
-            (ultra_scan, ultra_checkout, ultra_scan_active, opening_ultra),
-            (pro_scan, pro_step, pro_scan_active, opening_pro),
+        for scan_button, start_button, scan_active, is_opening, idle_label in (
+            (ultra_scan, ultra_upgrade, ultra_scan_active, opening_ultra, "Upgrade existing Pro"),
+            (pro_scan, pro_step, pro_scan_active, opening_pro, "Run this step"),
         ):
             scan_button.display = scan_active
             scan_button.disabled = stop.disabled
             scan_button.label = stop_label
             start_button.display = not scan_active
-            start_button.label = "Opening..." if is_opening else "Run this step"
+            start_button.label = "Opening..." if is_opening else idle_label
         self.query_one("#footer_run", Button).display = not self.busy
         self.query_one("#run", Button).display = not active
         self.query_one("#run_row").set_class(active, "stopping")
@@ -3568,7 +3482,7 @@ class GoogleAITUI(App[None]):
         if self.is_mounted:
             focused = self.focused
             for scan_button, start_button, scan_active, scan_visible, tab_ready in (
-                (ultra_scan, ultra_checkout, ultra_scan_active, ultra_scan_visible, welcome_open and not self.advanced_visible),
+                (ultra_scan, ultra_upgrade, ultra_scan_active, ultra_scan_visible, welcome_open and not self.advanced_visible),
                 (pro_scan, pro_step, pro_scan_active, pro_scan_visible, pro_open),
             ):
                 if scan_visible and focused is start_button:
@@ -3678,7 +3592,7 @@ class GoogleAITUI(App[None]):
         if self.query_one("#settings_group").display:
             self.quickstart_pressed()
         elif self.query_one("#welcome_panel").display and not self.advanced_visible:
-            self.ultra_checkout_pressed()
+            self._start_pro_to_ultra_scan()
         else:
             self.selected_pressed()
 

@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 日本語
 
-<!-- Source README.md git-blob: be310d4f7f9c275e74dad827cbb13d106adea1bf -->
+<!-- Source README.md git-blob: 170c3f2a6adbc303d0be01a3c91d231e5e5c1114 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -9,7 +9,7 @@
 **ePlus AI Toolkit** は、Android 端末上の Google One / Google Play で表示される Google AI Pro の特典を確認するためのツールです。**Windows** では PowerShell、**macOS** と **Linux** では Terminal（zsh/bash）から起動します。画面操作用の Textual UI とコマンドライン操作には、共通の Python・ADB・Frida エンジンを使用しています。
 
 > [!NOTE]
-> 通常起動すると **Pro** タブが開きます。端末、アカウント、使用中のバージョンは **Settings** で確認できます。**Ultra** では直接決済（`Google AI Ultra · 30 TB` / `20 TB`）と **Upgrade existing Pro** を利用でき、旧 **Legacy steps** ボタンは **Ultra** タブから削除されました。
+> 通常起動すると **Pro** タブが開きます。端末、アカウント、使用中のバージョンは **Settings** で確認できます。**Ultra** は **Upgrade existing Pro**（`Google AI Ultra · 20 TB` / `30 TB` 見積もり確認）に特化しており、旧ワンショット構成と **Legacy steps** ボタンは **Ultra** タブから削除されました。
 
 > [!CAUTION]
 > Google Play で月額料金の全額が当日請求される場合があります。Android で確定する前に、アカウント、請求額、次回更新日を確認してください。決済画面が開いただけでは、契約の成立や返金は確認できません。
@@ -155,14 +155,14 @@ Windows で **Check Device & Offers** を実行すると ADB を探し、必要�
 
 ### プランの選び方：Ultra と Pro
 
-ダッシュボードには **Settings**、**Ultra**、**Pro** タブがあります。**Ultra** はプラン選択ドロップダウン（`Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB`）と **Run this step** によるワンショット一括チェックアウト、および **Upgrade existing Pro** を提供します（[Ultra 一括チェックアウト案内](docs/ultra-bundle-checkout.md)）。**Pro** タブ（**Scan and review Pro offers**）は `$0` の Pro トライアルを検索して選択画面を表示し、Continue は Android で決済画面を開く要求を出しますが成功は保証されません。
+ダッシュボードには **Settings**、**Ultra**、**Pro** タブがあります。**Ultra** は自動更新中の有効な Pro 契約を対象とした **Upgrade existing Pro** に特化しており、確認画面で `Google AI Ultra · 20 TB` または `30 TB` を選択できます。**Pro** タブ（**Scan and review Pro offers**）は `$0` の Pro トライアルを検索して選択画面を表示し、Continue は Android で決済画面を開く要求を出しますが成功は保証されません。
 
 従来の 3 段階 Plan A フロー（Initial → Add Ultra → Strip base）は **Ultra** タブ UI から廃止されました。ガイド付き CLI フラグ（`--step` / `--sequence`）で起動した場合のみ、互換性のため **Run this step** / **Start sequence** が有効になり、有料ステップごとに確認を求めます。
 
 > [!WARNING]
 > **Antigravity の互換性に関する警告：** 15 か月の Pro トライアル（`g1.2tb.ai.15months_eft`）では Antigravity の高度なモデルへのアクセスが制限される可能性があるとコミュニティで報告されています。Google はこの SKU 固有の制限を確認していません。他のトライアルでも互換性は保証されないため、Google の公式サービスで特典を確認してください。
 
-**Ultra**（既定のワンショット構成）では `Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB` を選んで **Run this step** を押すと、現在の Google Play アカウントを確認し、17 件の Pro トライアル候補と選択中の Ultra SKU（15 か月・18 か月を除く）を照会します。初回 `$0` トライアルを期間の短い順に並べて有料の月額 Ultra を最後に追加した一覧を確認画面に表示し、**Continue** で Google Play の決済画面を開きます（ボタン表示は **Opening...**）。**Pro** で **Scan and review Pro offers** の横にある **Run this step** を選択して検索し、**All Offers**（既定）、**Exclude 15-Month Offer**、または **Custom Selection** を選びます。フィルターは確認対象を変更します。選択の動作はオフラインテストで検証されていますが、実際の Android 端末での決済は未検証です。表示されたオファーは利用資格を保証しません。**Continue** から公式サービスで利用可能なオファーを確認し、契約してください。
+**Ultra** で **Upgrade existing Pro** をクリックすると、現在の Google Play アカウント、自動更新中の Pro 契約、および Ultra（`20 TB` / `30 TB`）月額料金を確認し、確認画面で対象プランと置換方式を選択した後に **Continue** で Google Play の決済画面を開きます（ボタン表示は **Opening...**）。**Pro** で **Scan and review Pro offers** の横にある **Run this step** を選択して検索し、**All Offers**（既定）、**Exclude 15-Month Offer**、または **Custom Selection** を選びます。フィルターは確認対象を変更します。選択の動作はオフラインテストで検証されていますが、実際の Android 端末での決済は未検証です。表示されたオファーは利用資格を保証しません。**Continue** から公式サービスで利用可能なオファーを確認し、契約してください。
 
 状態は **Ready** から **Scanning**、**Review** へ移行します。Continue は Android 上で決済画面の起動を要求しますが、成功は保証されません。検索または決済起動の失敗は **Failed**、Pro 検索が成功してもオファーがない場合は **Completed** になります。Cancel または Esc でキャンセルして **Ready** に戻り、決済は開始しません。選択が空の場合は Continue を無効にします。Completed は Pro 検索成功でオファーがなかった場合、または決済画面が開いたと報告された場合を示します。どちらも契約の有効化を意味しません。結果が不明な場合は再試行前に Google Play を確認してください。
 
@@ -179,7 +179,7 @@ Windows で **Check Device & Offers** を実行すると ADB を探し、必要�
 
 **Settings** では端末とオファーを、**Ultra** / **Pro** ではオファー照会や契約確認を行います。ガイド付き CLI モードで起動した場合、**Ultra** の進捗欄には実行中のステップが強調され、Google Play で結果を確認した後に **Verified** が表示されます。ツール名の横には、使用中のリリースのバージョンか短いコミット ID が表示されます。リリースのバージョンは [GitHub Releases](https://github.com/hoangsvit/google-ai/releases) と比較できます。上部には現地の日付と時刻、UTC との時差も表示されます。下部の左側には **Debug**、**Run**、**Quit** が並びます。右側の **Support** には、Telegram のお知らせ用リンク **Announcements** と会話グループ用リンク **Group Chat** があります。
 
-**Ultra** タブでは、ドロップダウンから `Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB` を選んで **Run this step** を押すか（[Ultra 一括チェックアウト案内](docs/ultra-bundle-checkout.md)）、**Upgrade existing Pro** を選択します。従来の 3 段階 Plan A UI は **Ultra** タブから削除されており、コマンドライン（`--step` / `--sequence`）での実行時のみ Step 2–4 が対応します。**Check Device & Offers** は任意です。確認画面には現在の Play アカウントが表示されます。別のアカウントを指定する場合は **Choose account** を使います。ツールは決済画面を開く前に、端末、現在の Play アカウント、対象プランを確認します。
+**Ultra** タブでは **Upgrade existing Pro** を押して既存 Pro 契約をスキャンし、`Google AI Ultra · 20 TB` または `30 TB` へのアップグレードを確認します。廃止されたワンショット一括構成（[Ultra 一括チェックアウトメモ](docs/ultra-bundle-checkout.md)）と従来の 3 段階 Plan A UI は **Ultra** タブから削除されており、コマンドライン（`--step` / `--sequence`）での実行時のみ Step 2–4 が対応します。**Check Device & Offers** は任意です。確認画面には現在の Play アカウントが表示されます。別のアカウントを指定する場合は **Choose account** を使います。ツールは決済画面を開く前に、端末、現在の Play アカウント、対象プランを確認します。
 
 Step 2、3、4 は個別に実行できます。Step 3 には選択した Play アカウントの **30 GB + Gmail アドオン**、Step 4 には **30 GB + Ultra** の購入が必要です。30 GB の削除が更新日まで延期される場合があります。ツール外で購入したプランも、選択したアカウントの Google Play 購入記録と一致すれば利用できます。
 
@@ -187,7 +187,7 @@ Step 2、3、4 は個別に実行できます。Step 3 には選択した Play �
 
 TUI では**購入ステップごとに明示的な承認**が必要です。チェックアウトを送信した旨が表示されても、[Google Play の定期購入](https://play.google.com/store/account/subscriptions)で現在の契約、料金、更新日を確認してください。実際に変更を確認した場合のみ **Verified in Google Play → Next** を選びます。ツール単体では契約成立を証明できません。
 
-**Stop / Exit：**Step 0〜1 の **Stop check** はローカル処理の中止を要求します。Ultra/Pro の読み取り専用スキャン中は **Stop scan** でスキャンプロセスを終了できます（表示中のタブでは **Run this step** が **Stop scan** に変わり、別タブへ移ると **Live Status** に表示されます）。承認後に決済画面を開く段階ではボタンが **Opening...** に変わり、途中停止できません。Step 2〜4 の **Stop after this step** は後続ステップを止めますが、**処理中の決済を強制終了しません**。Ultra/Pro の決済起動中や Step 2〜4 の決済中の **Q / Exit** は現在の処理終了後に終了します。**D** は詳細ログ、**R** は現在のタブの操作を実行します。アップグレードスキャン中は、Ultra タブを開いたままでも **Stop scan** は **Live Status** に表示されます。
+**Stop / Exit：**Step 0〜1 の **Stop check** はローカル処理の中止を要求します。Ultra/Pro の読み取り専用スキャン中は **Stop scan** でスキャンプロセスを終了できます（表示中のタブでは **Upgrade existing Pro** または **Run this step** が **Stop scan** に変わり、別タブへ移ると **Live Status** に表示されます）。承認後に決済画面を開く段階ではボタンが **Opening...** に変わり、途中停止できません。Step 2〜4 の **Stop after this step** は後続ステップを止めますが、**処理中の決済を強制終了しません**。Ultra/Pro の決済起動中や Step 2〜4 の決済中の **Q / Exit** は現在の処理終了後に終了します。**D** は詳細ログ、**R** は現在のタブの操作を実行します。
 
 ### 端末情報、アカウント、履歴
 

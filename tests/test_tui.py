@@ -598,7 +598,7 @@ class CoreTests(unittest.TestCase):
             "#stop": FakeControl(display=False, disabled=True),
             "#ultra_stop": FakeControl(display=False),
             "#ultra_scan_stop": FakeControl(display=False),
-            "#ultra_checkout": FakeControl(display=True, label="Run this step"),
+            "#upgrade_existing": FakeControl(display=True, label="Upgrade existing Pro"),
             "#pro_scan_stop": FakeControl(display=False),
             "#stack_pro_step": FakeControl(display=True, label="Run this step"),
             "#footer_run": FakeControl(display=True),
@@ -622,7 +622,7 @@ class CoreTests(unittest.TestCase):
                 self.assertTrue(controls["#ultra_scan_stop"].display)
                 self.assertFalse(controls["#ultra_scan_stop"].disabled)
                 self.assertEqual(controls["#ultra_scan_stop"].label, "Stop scan")
-                self.assertFalse(controls["#ultra_checkout"].display)
+                self.assertFalse(controls["#upgrade_existing"].display)
                 self.assertFalse(controls["#pro_scan_stop"].display)
                 self.assertTrue(controls["#stack_pro_step"].display)
                 self.assertFalse(controls["#stop"].display)
@@ -663,20 +663,20 @@ class CoreTests(unittest.TestCase):
                 self.assertFalse(controls["#ultra_scan_stop"].display)
                 self.assertFalse(controls["#pro_scan_stop"].display)
                 self.assertFalse(controls["#stop"].display)
-                self.assertTrue(controls["#ultra_checkout"].display)
-                self.assertEqual(controls["#ultra_checkout"].label, "Opening...")
+                self.assertTrue(controls["#upgrade_existing"].display)
+                self.assertEqual(controls["#upgrade_existing"].label, "Opening...")
                 self.assertEqual(controls["#stack_pro_step"].label, "Run this step")
 
                 app._opening_checkout = "Pro"
                 app._sync_stop_button()
                 self.assertTrue(controls["#stack_pro_step"].display)
                 self.assertEqual(controls["#stack_pro_step"].label, "Opening...")
-                self.assertEqual(controls["#ultra_checkout"].label, "Run this step")
+                self.assertEqual(controls["#upgrade_existing"].label, "Upgrade existing Pro")
 
                 app.busy = False
                 app._opening_checkout = None
                 app._sync_stop_button()
-                self.assertEqual(controls["#ultra_checkout"].label, "Run this step")
+                self.assertEqual(controls["#upgrade_existing"].label, "Upgrade existing Pro")
                 self.assertEqual(controls["#stack_pro_step"].label, "Run this step")
 
 
@@ -2005,7 +2005,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(GoogleAITUI, "push_screen") as push:
                 async with app.run_test(size=(90, 20)) as pilot:
                     await pilot.click("#tab_ultra")
-                    app.ultra_checkout_pressed()
+                    app.upgrade_existing_pressed()
                     for _ in range(50):
                         if children:
                             break
@@ -2017,17 +2017,17 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(stop.display)
                     self.assertFalse(stop.disabled)
                     self.assertEqual(str(stop.label), "Stop scan")
-                    self.assertEqual(stop.region.y, app.query_one("#ultra_product").region.y)
-                    self.assertFalse(app.query_one("#ultra_checkout").display)
+                    self.assertEqual(stop.region.y, app.query_one("#ultra_lead").region.y)
+                    self.assertFalse(app.query_one("#upgrade_existing").display)
                     self.assertFalse(app.query_one("#stop").display)
-                    self.assertTrue(app.query_one("#ultra_checkout").disabled)
+                    self.assertTrue(app.query_one("#upgrade_existing").disabled)
                     await pilot.click("#tab_settings")
                     self.assertTrue(app.query_one("#stop").display)
                     await pilot.click("#tab_ultra")
                     self.assertFalse(app.query_one("#stop").display)
                     self.assertTrue(app.query_one("#ultra_scan_stop").display)
                     self.assertFalse(app.query_one("#ultra_scan_stop").disabled)
-                    self.assertFalse(app.query_one("#ultra_checkout").display)
+                    self.assertFalse(app.query_one("#upgrade_existing").display)
                     await pilot.click("#ultra_scan_stop")
                     for _ in range(50):
                         if not app.busy:
@@ -2039,8 +2039,8 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Ultra · Ready", str(app.query_one("#stage_ultra_direct").render()))
                     self.assertFalse(app.query_one("#stop").display)
                     self.assertFalse(app.query_one("#ultra_scan_stop").display)
-                    self.assertTrue(app.query_one("#ultra_checkout").display)
-                    self.assertFalse(app.query_one("#ultra_checkout").disabled)
+                    self.assertTrue(app.query_one("#upgrade_existing").display)
+                    self.assertFalse(app.query_one("#upgrade_existing").disabled)
                     push.assert_not_called()
                     self.assertEqual(len(children), 1)
 
@@ -2072,8 +2072,8 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(GoogleAITUI, "_kill_process_tree") as killer:
                 async with app.run_test(size=(90, 20)) as pilot:
                     await pilot.click("#tab_ultra")
-                    step, locks = app._lock_pro_controls("Open Ultra checkout", "test", ultra=True)
-                    app.run_ultra_checkout("emulator-5554", "tester@example.com", "0" * 64, step, locks, ULTRA)
+                    step, locks = app._lock_pro_controls("Open Ultra upgrade", "test", ultra=True)
+                    app.run_ultra_upgrade("emulator-5554", "tester@example.com", ULTRA, "g1.2tb.ai.12months_eft", "0" * 64, step, locks)
                     for _ in range(50):
                         if children:
                             break
@@ -2083,7 +2083,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("start_new_session", children[0].kwargs)
                     self.assertFalse(app.query_one("#stop").display)
                     self.assertFalse(app.query_one("#ultra_scan_stop").display)
-                    self.assertEqual(str(app.query_one("#ultra_checkout").label), "Opening...")
+                    self.assertEqual(str(app.query_one("#upgrade_existing").label), "Opening...")
                     app.stop_pressed()
                     app.action_quit_safely()
                     killer.assert_not_called()
@@ -2114,7 +2114,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                      patch("tui.run_child") as child:
                     async with app.run_test(size=(90, 20)) as pilot:
                         await pilot.click("#tab_ultra")
-                        app.ultra_checkout_pressed()
+                        app.upgrade_existing_pressed()
                         await app.workers.wait_for_complete()
                         await pilot.pause()
                         self.assertFalse(app.busy)
@@ -2128,7 +2128,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
 
         profile = json.dumps({"status": "ready", "serial": "emulator-5554", "account": "tester@example.com"})
         failed = subprocess.CompletedProcess(
-            ["ultra_checkout.py"], 1,
+            ["ultra_upgrade.py"], 1,
             stdout="EPLUS_ISSUE:app_not_started\n[X] Google One did not start for tester@example.com on emulator-5554.\n",
             stderr="",
         )
@@ -2138,7 +2138,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(tui, "run_child", return_value=failed):
                 async with app.run_test(size=(90, 20)) as pilot:
                     await pilot.click("#tab_ultra")
-                    app.ultra_checkout_pressed()
+                    app.upgrade_existing_pressed()
                     await app.workers.wait_for_complete()
                     await pilot.pause()
                     self.assertFalse(app.busy)
@@ -2149,28 +2149,23 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("emulator-5554", logged)
                     self.assertNotIn("EPLUS_ISSUE:", logged)
 
-    async def test_ultra_product_dropdown_switches_to_20tb_plan(self):
-        from textual.widgets import Select
+    async def test_ultra_tab_uses_lead_copy_and_launches_upgrade_scan(self):
         from tui import GoogleAITUI
+        from ultra_checkout import ULTRA
 
         with tempfile.TemporaryDirectory() as directory:
             app = GoogleAITUI(repo=Path(directory))
-            with patch.object(app, "run_ultra_checkout") as runner:
+            with patch.object(app, "run_ultra_upgrade") as runner:
                 async with app.run_test(size=(110, 35)) as pilot:
                     await pilot.click("#tab_ultra")
-                    picker = app.query_one("#ultra_product", Select)
-                    from sku_catalog import CATALOG
-                    products = CATALOG.ultra_monthly_products
-                    self.assertEqual(picker.value, products["30 TB"])
-                    self.assertEqual(picker._options, [
-                        (f"Google AI Ultra · {label}", sku) for label, sku in products.items()
-                    ])
-                    picker.value = products["20 TB"]
-                    await pilot.pause()
-                    await pilot.click("#ultra_checkout")
+                    self.assertEqual(0, len(app.query("#ultra_product")))
+                    lead = app.query_one("#ultra_lead")
+                    self.assertEqual(lead.region.height, 3)
+                    await pilot.click("#upgrade_existing")
                     runner.assert_called_once()
-                    self.assertEqual(runner.call_args.args[5], products["20 TB"])
-                    self.assertTrue(picker.disabled)
+                    self.assertEqual(runner.call_args.args[2], ULTRA)
+                    self.assertTrue(lead.disabled)
+                    self.assertTrue(app.query_one("#upgrade_existing").disabled)
 
     async def test_upgrade_existing_starts_read_only_scan_and_cancel_launches_nothing(self):
         import tui
@@ -2423,8 +2418,8 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(0, len(app.query("#advanced_toggle")))
                     self.assertFalse(app.query_one("#workflow_actions").display)
                     self.assertTrue(app.query_one("#ultra_direct_row").display)
-                    self.assertEqual(str(app.query_one("#ultra_checkout").label), "Run this step")
-                    self.assertEqual(str(app.query_one("#ultra_checkout").label), str(app.query_one("#stack_pro_step").label))
+                    self.assertEqual(str(app.query_one("#upgrade_existing").label), "Upgrade existing Pro")
+                    self.assertEqual(str(app.query_one("#stack_pro_step").label), "Run this step")
                     self.assertIn("Ultra · Ready", str(app.query_one("#stage_ultra_direct").render()))
                     app.advanced_pressed()
                     await pilot.pause()
@@ -3198,10 +3193,15 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
 
                 await pilot.click("#tab_ultra")
                 await pilot.pause()
+                self.assertEqual(0, len(app.query("#ultra_product")))
                 self.assertEqual(app.query_one("#welcome_panel").region.height, 10)
-                self.assertEqual(app.query_one("#ultra_checkout", Button).region.width, 25)
-                for selector in ("#ultra_checkout", "#upgrade_existing"):
-                    self.assertEqual(app.query_one(selector, Button).region.height, 3, selector)
+                self.assertEqual(app.query_one("#ultra_lead").region.height, 3)
+                self.assertEqual(
+                    app.query_one("#ultra_lead").region.y,
+                    app.query_one("#upgrade_existing", Button).region.y,
+                )
+                self.assertEqual(app.query_one("#upgrade_existing", Button).region.width, 25)
+                self.assertEqual(app.query_one("#upgrade_existing", Button).region.height, 3)
 
                 await pilot.click("#tab_pro")
                 await pilot.pause()
