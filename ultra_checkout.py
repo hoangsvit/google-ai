@@ -42,9 +42,26 @@ EXCLUDED_TRIAL_PRODUCTS = frozenset({
     "g1.2tb.ai.15months_eft",
     "g1.2tb.ai.18months_eft",
 })
+# Keep Ultra monthly bundle stacking scoped to the original 17 AI Pro trials;
+# newly added AI Plus / Storage $0 trials remain Pro-tab only unless requested.
+EXCLUDED_ULTRA_NON_PRO_TRIALS = frozenset({
+    "g1.play.helium",
+    "g1.2tb.subs_variant",
+    "g1.2tb.6months_eft",
+    "g1.2tb.3months_eft",
+    "g1.2tb.1month_eft",
+    "g1.200gb.3months_eft",
+    "g1.200gb.1month_eft",
+    "g1.100gb.3months_eft",
+    "g1.100gb.1month_eft",
+    "g1.30gb.1month_eft",
+})
 EXCLUDED_MONTHS = frozenset({15.0, 18.0})
-TRIAL_PRODUCTS = tuple(product for product in CATALOG.pro_trial_products
-                       if product not in EXCLUDED_TRIAL_PRODUCTS)
+TRIAL_PRODUCTS = tuple(
+    product for product in CATALOG.pro_trial_products
+    if product not in EXCLUDED_TRIAL_PRODUCTS
+    and product not in EXCLUDED_ULTRA_NON_PRO_TRIALS
+)
 # The refunds phrase comes first so it stays on one rendered line in the
 # approval modal; the terminal preview checks for it verbatim.
 WARNING = ("Refunds are not guaranteed. EXPERIMENTAL · PAID Ultra (not free). "

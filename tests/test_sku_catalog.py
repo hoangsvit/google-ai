@@ -224,6 +224,139 @@ class CatalogValidationTests(unittest.TestCase):
             with self.assertRaises(CatalogError):
                 load_catalog(broken)
 
+    def test_reference_catalog_covers_storage_and_variant_skus_read_only(self):
+        from sku_catalog import display_plan_name
+        import pro_trial_stack
+        import pro_trials
+        import ultra_checkout
+        import ultra_upgrade
+
+        read_only_only = (
+            "g1.100gb",
+            "g1.200gb",
+            "g1.2tb",
+            "g1.5tb",
+            "g1.10tb",
+            "g1.100gb.annual",
+            "g1.200gb.annual",
+            "g1.2tb.annual",
+            "g1.helium",
+            "g1.ai.plus",
+            "g1.2tb.ai",
+            "g1.ai.ultra",
+            "g1.30tb.v2",
+            "g1.play.ai.ultra",
+        )
+        promoted_pro_trials = (
+            "g1.play.helium",
+            "g1.2tb.subs_variant",
+            "g1.2tb.6months_eft",
+            "g1.2tb.3months_eft",
+            "g1.2tb.1month_eft",
+            "g1.200gb.3months_eft",
+            "g1.200gb.1month_eft",
+            "g1.100gb.3months_eft",
+            "g1.100gb.1month_eft",
+            "g1.30gb.1month_eft",
+        )
+        self.assertEqual(len(CATALOG.pro_trial_products), 29)
+        self.assertEqual(CATALOG.new_pro_trial_products, promoted_pro_trials)
+        for sku in read_only_only:
+            with self.subTest(sku=sku):
+                self.assertIn(sku, CATALOG.reference_products)
+                label = display_plan_name(sku)
+                self.assertEqual(label, CATALOG.reference_products[sku])
+                self.assertFalse(label.startswith("Unknown Google One plan"))
+                # Must stay read-only and never leak into checkout lists.
+                self.assertNotIn(sku, CATALOG.pro_trial_products)
+                self.assertNotIn(sku, ultra_checkout.TRIAL_PRODUCTS)
+                self.assertNotIn(sku, ultra_upgrade._ULTRA_SKUS)
+
+        for sku in promoted_pro_trials:
+            with self.subTest(promoted=sku):
+                self.assertIn(sku, CATALOG.pro_trial_products)
+                self.assertIn(sku, pro_trials.PRO_PRODUCTS)
+                self.assertIn(sku, pro_trial_stack.PRO_PRODUCTS)
+                self.assertIn(sku, CATALOG.reference_products)
+                label = display_plan_name(sku)
+                self.assertEqual(label, CATALOG.reference_products[sku])
+                self.assertNotEqual(label, "Google AI Pro")
+                # Promoted onto the Pro tab first without altering Ultra bundles.
+                self.assertNotIn(sku, ultra_checkout.TRIAL_PRODUCTS)
+                self.assertNotIn(sku, ultra_upgrade._ULTRA_SKUS)
+
+        data = raw_catalog()
+        data.pop("reference_catalog", None)
+        self.assertEqual(dict(parse_catalog(data).reference_products), {})
+
+        self.assertRejected(lambda d: d.__setitem__("reference_catalog", "invalid"))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__("products", {"bad.sku": "Bad"}))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__("products", {"g1.100gb": "bad@example.com"}))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__("products", {"g1.100gb": ""}))
+        self.assertRejected(lambda d: d["reference_catalog"].__setitem__(
+            "products", {f"g1.extra{i}": f"Plan {i}" for i in range(sku_catalog.MAX_REFERENCE_PRODUCTS + 1)}))
+
+    def test_expired_skus_schema_validation_and_skip_scan(self):
+        from types import SimpleNamespace
+        import pro_trial_stack
+        import pro_trials
+
+        first, second = CATALOG.pro_trial_products[:2]
+        data = raw_catalog()
+        data["expired_skus"] = {
+            "description": "Test expired map",
+            "skus": {
+                first: "Promo ended",
+                second: {"note": "Dead on Play", "skip_scan": True},
+            },
+        }
+        parsed = parse_catalog(data)
+        self.assertEqual(dict(parsed.expired_skus), {first: "Promo ended", second: "Dead on Play"})
+        self.assertEqual(parsed.skip_scan_skus, frozenset({second}))
+        self.assertIn(first, parsed.active_pro_trial_products)
+        self.assertNotIn(second, parsed.active_pro_trial_products)
+
+        with patch.object(pro_trials, "CATALOG", parsed), \
+             patch.object(pro_trials, "check_skus", return_value={"status": "no_offers"}) as check:
+            result = pro_trials.scan_pro_trials("emulator-5554")
+        scanned = [sku for call_args in check.call_args_list for sku in call_args.args[1]]
+        self.assertNotIn(second, scanned)
+        self.assertIn(first, scanned)
+        self.assertEqual(result["products_checked"], len(parsed.active_pro_trial_products))
+
+        seen_products = []
+
+        class FakeBridge:
+            query_incomplete = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def query(self, products):
+                seen_products.extend(products)
+                return []
+
+        with patch.object(pro_trial_stack, "CATALOG", parsed):
+            self.assertEqual(
+                pro_trial_stack.run("emulator-5554", "tester@example.com", bridge_factory=lambda *_: FakeBridge()),
+                0,
+            )
+        self.assertNotIn(second, seen_products)
+        self.assertIn(first, seen_products)
+
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", "bad"))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": "bad"}))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": {"bad.sku": "Expired"}}))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": {first: {"note": "bad@example.com"}}}))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": {first: {"skip_scan": "yes"}}}))
+        self.assertRejected(lambda d: d.__setitem__(
+            "expired_skus",
+            {"skus": {sku: {"note": "Dead", "skip_scan": True} for sku in d["pro_trials"]["products"]}},
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

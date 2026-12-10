@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sku_check_core import SKU_RE  # noqa: E402
+from sku_catalog import CATALOG  # noqa: E402
 from pro_trials import PRO_PRODUCTS  # noqa: E402
 
 SCAN_MARKER = "EPLUS_PRO_STACK:"
@@ -39,6 +40,7 @@ MAX_TRIALS = len(PRO_PRODUCTS)
 
 _PERIOD_RE = re.compile(r"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?")
 _PRODUCT_RE = SKU_RE
+_OFFER_ID_RE = re.compile(r"^(?:\(base\)|[A-Za-z0-9._-]{1,80})$")
 _ACCOUNT_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _SERIAL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,89}")
 
@@ -69,19 +71,21 @@ def select_free_trials(rows: object) -> list[dict]:
     """Return offers whose first phase is zero-priced, shortest first.
 
     A trial offer has two phases: the free introductory phase followed by the
-    paid recurring phase, so only ``phases[0]`` is inspected. One offer is kept
-    per product. Offer tokens stay in the returned dictionaries for launching
-    and must not be printed.
+    paid recurring phase, so only ``phases[0]`` is inspected. Distinct
+    ``(product, offer)`` entries are preserved so multi-offer SKUs (such as
+    different trial durations) can be reviewed individually. Offer tokens stay
+    in the returned dictionaries for launching and must not be printed.
     """
     trials: list[dict] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     if not isinstance(rows, list):
         return trials
     for row in rows:
         if not isinstance(row, dict):
             continue
         product, token = row.get("product"), row.get("token")
-        if (product not in PRO_PRODUCTS or not token or product in seen):
+        offer = str(row.get("id") or "(base)")
+        if (product not in PRO_PRODUCTS or not token or (product, offer) in seen):
             continue
         phases = row.get("phases")
         if not isinstance(phases, list) or not phases or not isinstance(phases[0], dict):
@@ -96,15 +100,15 @@ def select_free_trials(rows: object) -> list[dict]:
         months = period_to_months(period)
         if months <= 0:
             continue
-        seen.add(product)
+        seen.add((product, offer))
         trials.append({
             "product": product,
-            "offer": str(row.get("id") or "(base)"),
+            "offer": offer,
             "token": str(token),
             "period": str(period),
             "months": months,
         })
-    trials.sort(key=lambda item: (item["months"], item["product"]))
+    trials.sort(key=lambda item: (item["months"], item["product"], item["offer"]))
     return trials
 
 
@@ -157,14 +161,69 @@ def build_launch_message(trials: list[dict]) -> dict:
     }
 
 
+def _parse_product_subset(value: str, label: str = "approved offer list") -> list[str]:
+    selected: list[str] = []
+    seen: set[str] = set()
+    for part in value.split(","):
+        sku = part.strip()
+        if not sku:
+            continue
+        if sku not in seen:
+            seen.add(sku)
+            selected.append(sku)
+    if not selected or len(selected) > MAX_TRIALS:
+        raise ValueError(f"{label} is invalid")
+    for product in selected:
+        if not _PRODUCT_RE.fullmatch(product) or product not in PRO_PRODUCTS:
+            raise ValueError(f"{label} contains an unknown product")
+    return selected
+
+
+def _split_approved_spec(spec: str) -> tuple[str, str | None]:
+    if ":" in spec:
+        product, offer = spec.split(":", 1)
+        return product, offer
+    return spec, None
+
+
 def _parse_approved(value: str) -> set[str]:
-    approved = {part.strip() for part in value.split(",") if part.strip()}
-    if not approved or len(approved) > MAX_TRIALS:
-        raise ValueError("approved offer list is invalid")
-    for product in approved:
+    selected: list[str] = []
+    seen_specs: set[str] = set()
+    seen_products: set[str] = set()
+    for part in value.split(","):
+        spec = part.strip()
+        if not spec or spec in seen_specs:
+            continue
+        product, offer = _split_approved_spec(spec)
         if not _PRODUCT_RE.fullmatch(product) or product not in PRO_PRODUCTS:
             raise ValueError("approved offer list contains an unknown product")
-    return approved
+        if offer is not None and not _OFFER_ID_RE.fullmatch(offer):
+            raise ValueError("approved offer list contains an invalid offer ID")
+        if product in seen_products:
+            raise ValueError("approved offer list cannot include duplicate products")
+        seen_specs.add(spec)
+        seen_products.add(product)
+        selected.append(spec)
+    if not selected or len(selected) > MAX_TRIALS:
+        raise ValueError("approved offer list is invalid")
+    return set(selected)
+
+
+def _match_approved_trials(trials: list[dict], approved: set[str]) -> list[dict] | None:
+    specs = [_split_approved_spec(spec) for spec in approved]
+    if len({product for product, _ in specs}) != len(specs):
+        return None
+    matched_indices: set[int] = set()
+    for req_product, req_offer in specs:
+        idx = next(
+            (i for i, item in enumerate(trials)
+             if item["product"] == req_product and (req_offer is None or item["offer"] == req_offer)),
+            None,
+        )
+        if idx is None:
+            return None
+        matched_indices.add(idx)
+    return [item for i, item in enumerate(trials) if i in matched_indices]
 
 
 def _open_bridge(serial: str, account: str):
@@ -188,21 +247,40 @@ def _close_blocking_apps(serial: str) -> None:
 
 
 def run(serial: str, account: str, *, launch: bool = False,
-        approved: set[str] | None = None, bridge_factory=_open_bridge, prepare=None) -> int:
+        approved: set[str] | None = None, products: list[str] | set[str] | None = None,
+        bridge_factory=_open_bridge, prepare=None) -> int:
     if not _SERIAL_RE.fullmatch(serial) or not _ACCOUNT_RE.fullmatch(account):
         print("[X] A valid Android device and Google Play account are required.")
         return 1
     if launch and not approved:
         print("[X] Launch requires the list of offers approved in the dashboard.")
         return 1
+    if products is not None:
+        requested = [p for p in PRO_PRODUCTS if p in products]
+        if not requested or len(requested) != len(set(products)):
+            print("[X] Requested scan product list contains an unknown or empty selection.")
+            return 1
+    elif launch and approved:
+        approved_products = [_split_approved_spec(spec)[0] for spec in approved]
+        if len(set(approved_products)) != len(approved_products):
+            print("[X] Approved offer list cannot include duplicate products.")
+            return 1
+        approved_set = set(approved_products)
+        requested = [p for p in PRO_PRODUCTS if p in approved_set]
+    else:
+        requested = [p for p in PRO_PRODUCTS if p not in CATALOG.skip_scan_skus]
 
     if prepare is not None:
         prepare(serial)
-    print(f"Querying {len(PRO_PRODUCTS)} Google AI Pro product IDs for zero-price first phases...")
+    requested_set = set(requested)
+    print(f"Querying {len(requested)} Google AI Pro product IDs for zero-price first phases...")
     launch_started = False
     try:
         with bridge_factory(serial, account) as bridge:
-            trials = select_free_trials(bridge.query(list(PRO_PRODUCTS)))
+            trials = [
+                item for item in select_free_trials(bridge.query(requested))
+                if item["product"] in requested_set
+            ]
             print(f"Zero-price first phases observed: {len(trials)}")
             if not launch:
                 active = _active_play_products(bridge) if trials else set()
@@ -213,16 +291,15 @@ def run(serial: str, account: str, *, launch: bool = False,
                     print("EPLUS_PRO_SCAN_PARTIAL")
                 print(SCAN_MARKER + json.dumps(public_trials(trials, active)))
                 return 0
-            current = {item["product"] for item in trials}
+            selected = _match_approved_trials(trials, approved) if approved else None
             # Approved must be a non-empty subset of the offers just observed.
             # This allows All Offers, Exclude 15-Month, and Custom Selection
-            # while still refusing unknown or disappeared products.
-            if not trials or not approved or not approved.issubset(current):
+            # while still refusing unknown or disappeared offers.
+            if not trials or not selected:
                 print(CHANGED_MARKER)
                 print("[!] The observed offers changed since you reviewed them. "
                       "No checkout was opened. Scan again and review the new list.")
                 return 2
-            selected = [item for item in trials if item["product"] in approved]
             launch_started = True
             result = bridge.launch(build_launch_message(selected)) or {}
             if result.get("code") not in (0, "0"):
@@ -248,14 +325,19 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--scan", action="store_true", help="List zero-price first phases; open no checkout")
     mode.add_argument("--launch", action="store_true", help="Open one checkout with the approved offers")
     parser.add_argument("--approved", default="", help="Comma-separated product IDs approved in the dashboard")
+    parser.add_argument("--products", default="", help="Optional comma-separated product ID subset for --scan")
     args = parser.parse_args(argv)
+    if args.launch and args.products.strip():
+        print("[X] --products cannot be combined with --launch")
+        return 1
     try:
         approved = _parse_approved(args.approved) if args.launch else None
+        scan_products = _parse_product_subset(args.products, "scan product list") if args.products.strip() else None
     except ValueError as exc:
         print(f"[X] {exc}")
         return 1
     return run(args.serial, args.account, launch=args.launch, approved=approved,
-               prepare=_close_blocking_apps)
+               products=scan_products, prepare=_close_blocking_apps)
 
 
 if __name__ == "__main__":

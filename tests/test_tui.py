@@ -598,7 +598,7 @@ class CoreTests(unittest.TestCase):
             "#stop": FakeControl(display=False, disabled=True),
             "#ultra_stop": FakeControl(display=False),
             "#ultra_scan_stop": FakeControl(display=False),
-            "#ultra_checkout": FakeControl(display=True, label="Run this step"),
+            "#upgrade_existing": FakeControl(display=True, label="Upgrade existing Pro"),
             "#pro_scan_stop": FakeControl(display=False),
             "#stack_pro_step": FakeControl(display=True, label="Run this step"),
             "#footer_run": FakeControl(display=True),
@@ -622,7 +622,7 @@ class CoreTests(unittest.TestCase):
                 self.assertTrue(controls["#ultra_scan_stop"].display)
                 self.assertFalse(controls["#ultra_scan_stop"].disabled)
                 self.assertEqual(controls["#ultra_scan_stop"].label, "Stop scan")
-                self.assertFalse(controls["#ultra_checkout"].display)
+                self.assertFalse(controls["#upgrade_existing"].display)
                 self.assertFalse(controls["#pro_scan_stop"].display)
                 self.assertTrue(controls["#stack_pro_step"].display)
                 self.assertFalse(controls["#stop"].display)
@@ -663,21 +663,176 @@ class CoreTests(unittest.TestCase):
                 self.assertFalse(controls["#ultra_scan_stop"].display)
                 self.assertFalse(controls["#pro_scan_stop"].display)
                 self.assertFalse(controls["#stop"].display)
-                self.assertTrue(controls["#ultra_checkout"].display)
-                self.assertEqual(controls["#ultra_checkout"].label, "Opening...")
+                self.assertTrue(controls["#upgrade_existing"].display)
+                self.assertEqual(controls["#upgrade_existing"].label, "Opening...")
                 self.assertEqual(controls["#stack_pro_step"].label, "Run this step")
 
                 app._opening_checkout = "Pro"
                 app._sync_stop_button()
                 self.assertTrue(controls["#stack_pro_step"].display)
                 self.assertEqual(controls["#stack_pro_step"].label, "Opening...")
-                self.assertEqual(controls["#ultra_checkout"].label, "Run this step")
+                self.assertEqual(controls["#upgrade_existing"].label, "Upgrade existing Pro")
 
                 app.busy = False
                 app._opening_checkout = None
                 app._sync_stop_button()
-                self.assertEqual(controls["#ultra_checkout"].label, "Run this step")
+                self.assertEqual(controls["#upgrade_existing"].label, "Upgrade existing Pro")
                 self.assertEqual(controls["#stack_pro_step"].label, "Run this step")
+
+    def test_remote_notices_parsing_caching_fallback_and_expiration(self):
+        from datetime import datetime, timezone
+        from stage_history import dismiss_notice_id, read_dismissed_notices, read_remote_notices_cache
+        from tui_core import ToolkitBuild, fetch_remote_notices, load_local_notices, parse_remote_notices
+
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "schema_version": 1,
+            "notices": [
+                {"id": "old-msg", "severity": "info", "tab": "all", "title": "Old", "message": "Expired", "expires_at": "2026-12-09"},
+                {"id": "live-warn", "severity": "warn", "tab": "ultra", "title": "Notice Title", "message": "Check Play updates", "expires_at": "2026-12-10"},
+                {"id": "live-info", "severity": "info", "tab": "all", "title": "Info", "message": "Tips"},
+            ],
+            "expired_skus": {
+                "g1.play.2tb.ai": "Promo stopped",
+                "g1.2tb.ai.18months_eft": {"note": "Discontinued"},
+            },
+        }
+        parsed = parse_remote_notices(payload, now=now, source="remote")
+        self.assertIsNotNone(parsed)
+        self.assertEqual([n.notice_id for n in parsed.notices], ["live-warn", "live-info"])
+        self.assertEqual(dict(parsed.expired_skus), {
+            "g1.play.2tb.ai": "Promo stopped",
+            "g1.2tb.ai.18months_eft": "Discontinued",
+        })
+
+        for bad in (
+            "invalid",
+            {"schema_version": 2},
+            {"schema_version": True},
+            {"schema_version": 1, "notices": [{"id": "bad id!", "title": "x", "message": "y"}]},
+            {"schema_version": 1, "notices": [{"id": "ok", "severity": "bad", "title": "x", "message": "y"}]},
+            {"schema_version": 1, "notices": [{"id": "ok", "tab": "bad", "title": "x", "message": "y"}]},
+            {"schema_version": 1, "notices": [{"id": "ok", "title": "x\x00", "message": "y"}]},
+            {"schema_version": 1, "expired_skus": {"not.a.sku": "Bad"}},
+        ):
+            with self.subTest(bad=bad):
+                self.assertIsNone(parse_remote_notices(bad, now=now))
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            build = ToolkitBuild("dev-aaa", "a" * 40, True, "dev")
+            with patch("tui_core._github_raw_json", return_value=payload) as raw_fetch:
+                feed = fetch_remote_notices(repo, build, now=now)
+            raw_fetch.assert_called_once_with("dev", "assets/catalog/notices.json")
+            self.assertEqual(feed.source, "remote")
+            self.assertEqual(read_remote_notices_cache(repo)["notices"][1]["id"], "live-warn")
+
+            with patch("tui_core._github_raw_json", side_effect=OSError("offline")):
+                cached_feed = fetch_remote_notices(repo, build, now=now)
+            self.assertEqual(cached_feed.source, "cache")
+            self.assertEqual(len(cached_feed.notices), 2)
+
+            dismiss_notice_id(repo, "live-warn")
+            self.assertEqual(read_dismissed_notices(repo), frozenset({"live-warn"}))
+            self.assertEqual(load_local_notices(repo, now=now).source, "cache")
+
+    def test_remote_notice_banner_priority_tab_filter_dismiss_and_expired_merge(self):
+        from tui import GoogleAITUI
+        from tui_core import PRO_STACK_SCAN_MARKER, RemoteNotice, RemoteNoticesFeed
+
+        class FakeBanner:
+            def __init__(self):
+                self.display = False
+                self.classes = set()
+                self.value = ""
+
+            def set_class(self, enabled, name):
+                self.classes.add(name) if enabled else self.classes.discard(name)
+
+            def update(self, value):
+                self.value = value
+
+        feed = RemoteNoticesFeed(
+            notices=(
+                RemoteNotice("info-1", "info", "all", "General tip", "Scan Pro safely"),
+                RemoteNotice("ultra-err", "err", "ultra", "Bundle retired", "Use Upgrade existing Pro"),
+                RemoteNotice("pro-warn", "warn", "pro", "Pro notice", "15m offer changed"),
+            ),
+            expired_skus={"g1.play.2tb.ai": "Stopped by promo"},
+            source="remote",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory), initial_tab="pro")
+            bar = FakeBanner()
+            text = FakeBanner()
+            widgets = {"#remote_notice_bar": bar, "#remote_notice_text": text}
+            with patch.object(GoogleAITUI, "is_mounted", new=property(lambda _self: True)), \
+                 patch.object(app, "query_one", side_effect=lambda sel, *_: widgets[sel]), \
+                 patch.object(app, "notify") as notify:
+                app._apply_remote_notices(feed)
+                self.assertTrue(bar.display)
+                self.assertIn("tone-warn", bar.classes)
+                self.assertIn("[Pro notice] (2) 15m offer changed", text.value)
+                notify.assert_called_once_with("15m offer changed", title="Pro notice")
+
+                # Switching to Ultra reveals the higher-severity err notice for Ultra.
+                app._active_tab = "ultra"
+                app._sync_remote_notice_banner()
+                self.assertIn("tone-err", bar.classes)
+                self.assertIn("[Bundle retired] (2) Use Upgrade existing Pro", text.value)
+
+                # Dismissing persists and advances to the remaining active notice on Ultra.
+                app.remote_notice_dismissed()
+                self.assertIn("tone-info", bar.classes)
+                self.assertIn("[General tip] Scan Pro safely", text.value)
+
+                # Scanning Pro merges local + remote expired_skus cleanly into ProOfferReview.
+                pushed = []
+                raw = PRO_STACK_SCAN_MARKER + json.dumps([
+                    {"product": "g1.play.2tb.ai", "offer": "o1", "label": "3 months"},
+                    {"product": "g1.2tb.ai.6months_eft", "offer": "o2", "label": "6 months"},
+                ])
+                with patch.object(app, "_end_pro_action", return_value=True), \
+                     patch.object(app, "_set_pro_state"), \
+                     patch.object(app, "_set_status"), \
+                     patch.object(app, "_set_message"), \
+                     patch.object(app, "push_screen", side_effect=lambda scr, cb: pushed.append(scr)):
+                    app.pro_stack_scanned(True, raw, "emulator-5554", "tester@example.com", None, ())
+                self.assertEqual(len(pushed), 1)
+                self.assertTrue(pushed[0].trials[0].get("expired"))
+                self.assertEqual(pushed[0].trials[0].get("expired_note"), "Stopped by promo")
+                self.assertFalse(pushed[0].trials[1].get("expired"))
+
+    def test_device_missing_notices_use_connection_notice_with_start_mumu(self):
+        from types import SimpleNamespace
+        from tui import ConnectionNotice, GoogleAITUI, SetupNotice
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            conn = app._notice_for_status("device_missing", "Android is not connected", "Start MuMu")
+            self.assertIsInstance(conn, ConnectionNotice)
+            non_conn = app._notice_for_status("adb_missing", "ADB is unavailable", "Fix ADB")
+            self.assertIsInstance(non_conn, SetupNotice)
+            self.assertNotIsInstance(non_conn, ConnectionNotice)
+
+            pushed = []
+            dummy = SimpleNamespace(disabled=False, display=False)
+            with patch.object(app, "query_one", return_value=dummy), \
+                 patch.object(app, "_update_run_mode"), \
+                 patch.object(app, "_set_pro_state"), \
+                 patch.object(app, "_set_ultra_state"), \
+                 patch.object(app, "_set_status"), \
+                 patch.object(app, "_set_message"), \
+                 patch.object(app, "_end_pro_action", return_value=True), \
+                 patch.object(app, "push_screen", side_effect=lambda screen, *_: pushed.append(screen)):
+                app._pro_stack_profile_ready({"status": "device_missing"})
+                app._handle_ultra_profile_issue("device_missing")
+                app.pro_stack_scanned(False, "EPLUS_ISSUE:device_missing\n", "emulator-5554", "a@b.com", None, ())
+                app._pro_stack_profile_ready({"status": "adb_missing"})
+            self.assertEqual(
+                [type(screen) for screen in pushed],
+                [ConnectionNotice, ConnectionNotice, ConnectionNotice, SetupNotice],
+            )
 
 
 
@@ -1411,13 +1566,15 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
     async def test_update_status_is_shown_without_disabling_run_controls(self):
         from textual.widgets import Button
         from tui import GoogleAITUI
-        from tui_core import ToolkitBuild, UpdateStatus
+        from tui_core import RemoteNoticesFeed, ToolkitBuild, UpdateStatus
 
         build = ToolkitBuild("aaaaaaa", "a" * 40, True)
         status = UpdateStatus("Update available: 4 commits behind main", True)
         with tempfile.TemporaryDirectory() as directory, patch("tui.toolkit_build", return_value=build):
             app = GoogleAITUI(repo=Path(directory), startup_probe=True)
-            with patch("tui.check_toolkit_update", return_value=status) as check, patch.object(app, "notify") as notify:
+            with patch("tui.check_toolkit_update", return_value=status) as check, \
+                 patch("tui.fetch_remote_notices", return_value=RemoteNoticesFeed()), \
+                 patch.object(app, "notify") as notify:
                 async with app.run_test(size=(90, 20)):
                     await app.workers.wait_for_complete()
                     check.assert_called_once_with(app.repo, build)
@@ -2005,7 +2162,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(GoogleAITUI, "push_screen") as push:
                 async with app.run_test(size=(90, 20)) as pilot:
                     await pilot.click("#tab_ultra")
-                    app.ultra_checkout_pressed()
+                    app.upgrade_existing_pressed()
                     for _ in range(50):
                         if children:
                             break
@@ -2017,17 +2174,17 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(stop.display)
                     self.assertFalse(stop.disabled)
                     self.assertEqual(str(stop.label), "Stop scan")
-                    self.assertEqual(stop.region.y, app.query_one("#ultra_product").region.y)
-                    self.assertFalse(app.query_one("#ultra_checkout").display)
+                    self.assertEqual(stop.region.y, app.query_one("#ultra_lead").region.y)
+                    self.assertFalse(app.query_one("#upgrade_existing").display)
                     self.assertFalse(app.query_one("#stop").display)
-                    self.assertTrue(app.query_one("#ultra_checkout").disabled)
+                    self.assertTrue(app.query_one("#upgrade_existing").disabled)
                     await pilot.click("#tab_settings")
                     self.assertTrue(app.query_one("#stop").display)
                     await pilot.click("#tab_ultra")
                     self.assertFalse(app.query_one("#stop").display)
                     self.assertTrue(app.query_one("#ultra_scan_stop").display)
                     self.assertFalse(app.query_one("#ultra_scan_stop").disabled)
-                    self.assertFalse(app.query_one("#ultra_checkout").display)
+                    self.assertFalse(app.query_one("#upgrade_existing").display)
                     await pilot.click("#ultra_scan_stop")
                     for _ in range(50):
                         if not app.busy:
@@ -2039,8 +2196,8 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Ultra · Ready", str(app.query_one("#stage_ultra_direct").render()))
                     self.assertFalse(app.query_one("#stop").display)
                     self.assertFalse(app.query_one("#ultra_scan_stop").display)
-                    self.assertTrue(app.query_one("#ultra_checkout").display)
-                    self.assertFalse(app.query_one("#ultra_checkout").disabled)
+                    self.assertTrue(app.query_one("#upgrade_existing").display)
+                    self.assertFalse(app.query_one("#upgrade_existing").disabled)
                     push.assert_not_called()
                     self.assertEqual(len(children), 1)
 
@@ -2072,8 +2229,8 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(GoogleAITUI, "_kill_process_tree") as killer:
                 async with app.run_test(size=(90, 20)) as pilot:
                     await pilot.click("#tab_ultra")
-                    step, locks = app._lock_pro_controls("Open Ultra checkout", "test", ultra=True)
-                    app.run_ultra_checkout("emulator-5554", "tester@example.com", "0" * 64, step, locks, ULTRA)
+                    step, locks = app._lock_pro_controls("Open Ultra upgrade", "test", ultra=True)
+                    app.run_ultra_upgrade("emulator-5554", "tester@example.com", ULTRA, "g1.2tb.ai.12months_eft", "0" * 64, step, locks)
                     for _ in range(50):
                         if children:
                             break
@@ -2083,7 +2240,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("start_new_session", children[0].kwargs)
                     self.assertFalse(app.query_one("#stop").display)
                     self.assertFalse(app.query_one("#ultra_scan_stop").display)
-                    self.assertEqual(str(app.query_one("#ultra_checkout").label), "Opening...")
+                    self.assertEqual(str(app.query_one("#upgrade_existing").label), "Opening...")
                     app.stop_pressed()
                     app.action_quit_safely()
                     killer.assert_not_called()
@@ -2098,15 +2255,15 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     killer.assert_not_called()
 
     async def test_ultra_profile_failure_shows_actionable_notice_and_logs_debug(self):
-        from tui import GoogleAITUI, SetupNotice
+        from tui import ConnectionNotice, GoogleAITUI, SetupNotice
 
         cases = (
-            (json.dumps({"status": "adb_missing"}), "ADB is unavailable"),
-            (json.dumps({"status": "device_missing"}), "Android is not connected"),
+            (json.dumps({"status": "adb_missing"}), "ADB is unavailable", False),
+            (json.dumps({"status": "device_missing"}), "Android is not connected", True),
             (json.dumps({"status": "ready", "serial": "emulator-5554", "account": "other@example.com"}),
-             "Google Play is using a different account"),
+             "Google Play is using a different account", False),
         )
-        for profile_payload, expected_title in cases:
+        for profile_payload, expected_title, is_connection in cases:
             with self.subTest(expected_title=expected_title), tempfile.TemporaryDirectory() as directory:
                 app = GoogleAITUI(repo=Path(directory))
                 app._selected_account = "selected@example.com"
@@ -2114,11 +2271,11 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                      patch("tui.run_child") as child:
                     async with app.run_test(size=(90, 20)) as pilot:
                         await pilot.click("#tab_ultra")
-                        app.ultra_checkout_pressed()
+                        app.upgrade_existing_pressed()
                         await app.workers.wait_for_complete()
                         await pilot.pause()
                         self.assertFalse(app.busy)
-                        self.assertIsInstance(app.screen, SetupNotice)
+                        self.assertIsInstance(app.screen, ConnectionNotice if is_connection else SetupNotice)
                         self.assertEqual(app.screen.notice_title, expected_title)
                         child.assert_not_called()
 
@@ -2128,7 +2285,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
 
         profile = json.dumps({"status": "ready", "serial": "emulator-5554", "account": "tester@example.com"})
         failed = subprocess.CompletedProcess(
-            ["ultra_checkout.py"], 1,
+            ["ultra_upgrade.py"], 1,
             stdout="EPLUS_ISSUE:app_not_started\n[X] Google One did not start for tester@example.com on emulator-5554.\n",
             stderr="",
         )
@@ -2138,7 +2295,7 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(tui, "run_child", return_value=failed):
                 async with app.run_test(size=(90, 20)) as pilot:
                     await pilot.click("#tab_ultra")
-                    app.ultra_checkout_pressed()
+                    app.upgrade_existing_pressed()
                     await app.workers.wait_for_complete()
                     await pilot.pause()
                     self.assertFalse(app.busy)
@@ -2149,28 +2306,23 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("emulator-5554", logged)
                     self.assertNotIn("EPLUS_ISSUE:", logged)
 
-    async def test_ultra_product_dropdown_switches_to_20tb_plan(self):
-        from textual.widgets import Select
+    async def test_ultra_tab_uses_lead_copy_and_launches_upgrade_scan(self):
         from tui import GoogleAITUI
+        from ultra_checkout import ULTRA
 
         with tempfile.TemporaryDirectory() as directory:
             app = GoogleAITUI(repo=Path(directory))
-            with patch.object(app, "run_ultra_checkout") as runner:
+            with patch.object(app, "run_ultra_upgrade") as runner:
                 async with app.run_test(size=(110, 35)) as pilot:
                     await pilot.click("#tab_ultra")
-                    picker = app.query_one("#ultra_product", Select)
-                    from sku_catalog import CATALOG
-                    products = CATALOG.ultra_monthly_products
-                    self.assertEqual(picker.value, products["30 TB"])
-                    self.assertEqual(picker._options, [
-                        (f"Google AI Ultra · {label}", sku) for label, sku in products.items()
-                    ])
-                    picker.value = products["20 TB"]
-                    await pilot.pause()
-                    await pilot.click("#ultra_checkout")
+                    self.assertEqual(0, len(app.query("#ultra_product")))
+                    lead = app.query_one("#ultra_lead")
+                    self.assertEqual(lead.region.height, 3)
+                    await pilot.click("#upgrade_existing")
                     runner.assert_called_once()
-                    self.assertEqual(runner.call_args.args[5], products["20 TB"])
-                    self.assertTrue(picker.disabled)
+                    self.assertEqual(runner.call_args.args[2], ULTRA)
+                    self.assertTrue(lead.disabled)
+                    self.assertTrue(app.query_one("#upgrade_existing").disabled)
 
     async def test_upgrade_existing_starts_read_only_scan_and_cancel_launches_nothing(self):
         import tui
@@ -2412,7 +2564,6 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     child.assert_called_once()
 
     async def test_advanced_controls_are_explicitly_opt_in(self):
-        from textual.widgets import Button
         from tui import GoogleAITUI
         for size in ((110, 35), (90, 20)):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as directory:
@@ -2421,18 +2572,14 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(app.query_one("#workflow_actions").display)
                     await pilot.click("#tab_ultra")
                     await pilot.pause()
-                    toggle = app.query_one("#advanced_toggle", Button)
-                    self.assertEqual(toggle.content_region.height, 1)
-                    self.assertGreaterEqual(toggle.content_region.width, len("Legacy steps  +"))
+                    self.assertEqual(0, len(app.query("#advanced_toggle")))
                     self.assertFalse(app.query_one("#workflow_actions").display)
                     self.assertTrue(app.query_one("#ultra_direct_row").display)
-                    self.assertEqual(str(app.query_one("#ultra_checkout").label), "Run this step")
-                    self.assertEqual(str(app.query_one("#ultra_checkout").label), str(app.query_one("#stack_pro_step").label))
+                    self.assertEqual(str(app.query_one("#upgrade_existing").label), "Upgrade existing Pro")
+                    self.assertEqual(str(app.query_one("#stack_pro_step").label), "Run this step")
                     self.assertIn("Ultra · Ready", str(app.query_one("#stage_ultra_direct").render()))
-                    self.assertTrue(await pilot.click("#advanced_toggle"))
+                    app.advanced_pressed()
                     await pilot.pause()
-                    self.assertEqual(toggle.content_region.height, 1)
-                    self.assertGreaterEqual(toggle.content_region.width, len("Hide legacy steps  −"))
                     self.assertTrue(app.query_one("#workflow_actions").display)
                     self.assertFalse(app.query_one("#ultra_direct_row").display)
                     app.advanced_pressed()
@@ -3015,16 +3162,18 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.click("#notice_close")
 
     async def test_setup_error_shows_actionable_notice(self):
-        from tui import GoogleAITUI, SetupNotice
+        from tui import ConnectionNotice, GoogleAITUI
         from tui_core import cli_issue_outcome
         with tempfile.TemporaryDirectory() as directory:
             app = GoogleAITUI(repo=Path(directory))
-            async with app.run_test(size=(90, 20)) as pilot:
-                app._finished(1, cli_issue_outcome(["EPLUS_ISSUE:device_missing"], 1), None)
-                await pilot.pause()
-                self.assertIsInstance(app.screen, SetupNotice)
-                self.assertIn("ADB", app.screen.instruction)
-                await pilot.click("#notice_close")
+            with patch("tui.sys.platform", "win32"):
+                async with app.run_test(size=(90, 20)) as pilot:
+                    app._finished(1, cli_issue_outcome(["EPLUS_ISSUE:device_missing"], 1), None)
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, ConnectionNotice)
+                    self.assertIn("ADB", app.screen.instruction)
+                    self.assertEqual(len(app.screen.query("#connection_start_mumu")), 1)
+                    await pilot.click("#notice_close")
 
     async def test_missing_app_notice_opens_play_only_after_button_press(self):
         from textual.widgets import Button, Static
@@ -3158,6 +3307,159 @@ class TextualSmokeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Play & One switched", account_text)
                     self.assertNotIn("first@example.com", account_text)
                     self.assertIn("Play Store & Google One switched", str(app.query_one("#state", Static).render()))
+
+    async def test_redesigned_chrome_status_badge_idle_guide_and_tab_markers(self):
+        from device_diagnostics import ConnectionStatus
+        from textual.widgets import Button, Static
+        from tui import GoogleAITUI
+        from tui_core import Outcome
+        from ui_components import AppButton, PanelCard, TabButton
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(110, 35)) as pilot:
+                await pilot.pause()
+                self.assertIsInstance(app.query_one("#settings_group"), PanelCard)
+                self.assertEqual(app.query_one("#settings_group").border_title, "Settings")
+                self.assertEqual(app.query_one("#welcome_panel").border_title, "Ultra")
+                self.assertEqual(app.query_one("#pro_group").border_title, "Pro")
+                self.assertEqual(app.query_one("#status_panel").border_title, "Live Status")
+                self.assertEqual(
+                    [t.id for t in app.query("#group_tabs TabButton")],
+                    ["tab_settings", "tab_pro", "tab_ultra"],
+                )
+                self.assertEqual(str(app.query_one("#tab_settings", Button).label), "▸ Settings")
+                self.assertEqual(str(app.query_one("#tab_pro", Button).label), "Pro")
+                self.assertEqual(app.query_one("#settings_group").region.height, 10)
+                for selector in ("#choose_account", "#tab_settings", "#tab_pro", "#tab_ultra",
+                                 "#quickstart", "#settings_environment", "#diagnose", "#reload", "#history_toggle"):
+                    btn = app.query_one(selector, Button)
+                    self.assertIsInstance(btn, AppButton)
+                    self.assertEqual(btn.region.height, 3, selector)
+                self.assertEqual(app.query_one("#quickstart", Button).region.width, 25)
+                self.assertEqual(str(app.query_one("#stage_settings", Static).render()), "Setup · Ready")
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "○ STANDBY")
+                self.assertTrue(app.query_one("#idle_guide").display)
+
+                # Short startup guidance keeps the idle workflow cards visible on large terminals.
+                app._set_message("Start MuMu, enable ADB debugging and approve Android prompt.")
+                await pilot.pause()
+                self.assertTrue(app.query_one("#idle_guide").display)
+
+                app._connection_polled(ConnectionStatus("connected", ("emulator-5554",)))
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "● CONNECTED")
+
+                await pilot.click("#tab_ultra")
+                await pilot.pause()
+                self.assertEqual(0, len(app.query("#ultra_product")))
+                self.assertEqual(app.query_one("#welcome_panel").region.height, 10)
+                self.assertEqual(app.query_one("#ultra_lead").region.height, 3)
+                self.assertEqual(
+                    app.query_one("#ultra_lead").region.y,
+                    app.query_one("#upgrade_existing", Button).region.y,
+                )
+                self.assertEqual(app.query_one("#upgrade_existing", Button).region.width, 25)
+                self.assertEqual(app.query_one("#upgrade_existing", Button).region.height, 3)
+
+                await pilot.click("#tab_pro")
+                await pilot.pause()
+                self.assertEqual(app.query_one("#pro_group").region.height, 10)
+                self.assertEqual(app.query_one("#stack_pro_step", Button).region.width, 25)
+                self.assertEqual(str(app.query_one("#tab_settings", Button).label), "Settings")
+                self.assertEqual(str(app.query_one("#tab_pro", Button).label), "▸ Pro")
+                self.assertEqual(app.query_one("#stack_pro_step", Button).region.height, 3)
+
+                app.busy = True
+                app._sync_status_chrome()
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "● RUNNING")
+                self.assertFalse(app.query_one("#idle_guide").display)
+
+                app.busy = False
+                app._finished(0, Outcome("environment_ok", "Environment complete", "Ready for Step 1."), None)
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#status_badge", Static).render()), "✓ DONE")
+                self.assertEqual(str(app.query_one("#stage_settings", Static).render()), "Setup · Completed")
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(90, 20)) as pilot:
+                await pilot.pause()
+                self.assertTrue(app.screen.has_class("compact"))
+                self.assertFalse(app.query_one("#idle_guide").display)
+                for tab in ("#tab_settings", "#tab_ultra", "#tab_pro"):
+                    btn = app.query_one(tab, Button)
+                    self.assertIsInstance(btn, TabButton)
+                    self.assertEqual(btn.region.height, 3, tab)
+
+    async def test_redesigned_modals_apply_compact_and_narrow_classes(self):
+        from tui import Approval, ConnectionNotice, GoogleAITUI
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(90, 20)) as pilot:
+                app.push_screen(Approval("Confirm paid checkout?", "Review price in Play Store."))
+                await pilot.pause()
+                self.assertIsInstance(app.screen, Approval)
+                self.assertTrue(app.screen.has_class("compact"))
+                await pilot.click("#cancel")
+                await pilot.pause()
+
+                app.push_screen(ConnectionNotice("Android is not connected", "Start MuMu and retry."))
+                await pilot.pause()
+                self.assertIsInstance(app.screen, ConnectionNotice)
+                self.assertTrue(app.screen.has_class("compact"))
+                await pilot.click("#notice_close")
+                await pilot.pause()
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(58, 20)) as pilot:
+                app.push_screen(ConnectionNotice("Android is not connected", "Start MuMu and retry."))
+                await pilot.pause()
+                self.assertTrue(app.screen.has_class("compact"))
+                self.assertTrue(app.screen.has_class("narrow"))
+
+
+    async def test_settings_start_mumu_reopens_connection_notice_on_windows(self):
+        from tui import ConnectionNotice, GoogleAITUI
+
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            async with app.run_test(size=(110, 35)) as pilot:
+                await pilot.pause()
+                self.assertEqual(str(app.query_one("#settings_start_mumu").label), "Start MuMu")
+                self.assertTrue(await pilot.click("#settings_start_mumu"))
+                await pilot.pause()
+                self.assertIsInstance(app.screen, ConnectionNotice)
+                self.assertTrue(await pilot.click("#notice_close"))
+                await pilot.pause()
+                self.assertNotIsInstance(app.screen, ConnectionNotice)
+
+    async def test_remote_notice_banner_renders_and_dismisses_at_90_and_110(self):
+        from textual.widgets import Button, Static
+        from stage_history import read_dismissed_notices
+        from tui import GoogleAITUI
+        from tui_core import RemoteNotice, RemoteNoticesFeed
+
+        feed = RemoteNoticesFeed(
+            notices=(RemoteNotice("notice-1", "warn", "all", "Maintenance", "Check Play terms before upgrade"),),
+        )
+        for size in ((90, 20), (110, 35)):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as directory:
+                app = GoogleAITUI(repo=Path(directory))
+                async with app.run_test(size=size) as pilot:
+                    app._apply_remote_notices(feed)
+                    await pilot.pause()
+                    bar = app.query_one("#remote_notice_bar")
+                    self.assertTrue(bar.display)
+                    self.assertIn("Maintenance", str(app.query_one("#remote_notice_text", Static).render()))
+                    self.assertGreaterEqual(app.query_one("#remote_notice_dismiss", Button).region.height, 1)
+                    await pilot.click("#remote_notice_dismiss")
+                    await pilot.pause()
+                    self.assertFalse(bar.display)
+                    self.assertEqual(read_dismissed_notices(app.repo), frozenset({"notice-1"}))
 
 
 if __name__ == "__main__":

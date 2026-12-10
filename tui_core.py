@@ -5,6 +5,7 @@ No checkout is initiated by this module.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 import importlib.metadata
 import json
@@ -15,10 +16,13 @@ import shutil
 import subprocess
 import sys
 import time
+from types import MappingProxyType
+from typing import Mapping
 from urllib.request import Request, urlopen
 
 from sku_check_core import SKU_RE
 from sku_catalog import CATALOG
+from stage_history import read_remote_notices_cache, tried_entry_for, write_remote_notices_cache
 
 
 @dataclass(frozen=True)
@@ -30,8 +34,14 @@ class Stage:
 
 FRIDA_VERSION = "16.5.9"
 GITHUB_API = "https://api.github.com/repos/hoangsvit/google-ai"
+GITHUB_RAW = "https://raw.githubusercontent.com/hoangsvit/google-ai"
 COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 RELEASE_VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?")
+_NOTICE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,48}$")
+_NOTICE_SEVERITIES = frozenset({"info", "warn", "err"})
+_NOTICE_TABS = frozenset({"all", "settings", "pro", "ultra"})
+_EXPIRE_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_EXPIRE_DT_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(Z|[+-]\d{2}:\d{2})$")
 
 
 @dataclass(frozen=True)
@@ -96,6 +106,142 @@ def toolkit_build(repo: Path) -> ToolkitBuild:
 class UpdateStatus:
     message: str
     notice: bool = False
+
+
+@dataclass(frozen=True)
+class RemoteNotice:
+    notice_id: str
+    severity: str
+    tab: str
+    title: str
+    message: str
+    expires_at: str = ""
+
+
+@dataclass(frozen=True)
+class RemoteNoticesFeed:
+    notices: tuple[RemoteNotice, ...] = ()
+    expired_skus: Mapping[str, str] = MappingProxyType({})
+    source: str = ""
+
+
+def _clean_notice_text(value: object, max_len: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    if any(ord(c) < 32 and c not in "\t\n\r" for c in value):
+        return ""
+    text = " ".join(value.split()).strip()
+    if not 1 <= len(text) <= max_len:
+        return ""
+    return text
+
+
+def _notice_expired(expires_at: object, now_ts: float) -> bool | None:
+    if expires_at is None or expires_at == "":
+        return False
+    if not isinstance(expires_at, str):
+        return None
+    text = expires_at.strip()
+    if _EXPIRE_DATE_RE.fullmatch(text):
+        try:
+            end_of_day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() + 86400
+            return now_ts >= end_of_day
+        except ValueError:
+            return None
+    if _EXPIRE_DT_RE.fullmatch(text):
+        try:
+            iso = text[:-1] + "+00:00" if text.endswith("Z") else text
+            return now_ts >= datetime.fromisoformat(iso).astimezone(timezone.utc).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def parse_remote_notices(data: object, *, now: float | None = None, source: str = "") -> RemoteNoticesFeed | None:
+    """Validate untrusted remote/cached notice & expired-SKU JSON feed."""
+    if not isinstance(data, dict) or data.get("schema_version") != 1 or type(data.get("schema_version")) is not int:
+        return None
+    raw_notices = data.get("notices", [])
+    raw_expired = data.get("expired_skus", {})
+    if not isinstance(raw_notices, list) or len(raw_notices) > 20 or not isinstance(raw_expired, dict) or len(raw_expired) > 100:
+        return None
+    now_ts = time.time() if now is None else float(now)
+    seen_ids: set[str] = set()
+    notices: list[RemoteNotice] = []
+    for entry in raw_notices:
+        if not isinstance(entry, dict):
+            return None
+        notice_id = entry.get("id")
+        severity = entry.get("severity", "info")
+        tab = entry.get("tab", "all")
+        title = _clean_notice_text(entry.get("title"), 80)
+        message = _clean_notice_text(entry.get("message"), 240)
+        expired_flag = _notice_expired(entry.get("expires_at"), now_ts)
+        if (not isinstance(notice_id, str) or not _NOTICE_ID_RE.fullmatch(notice_id)
+                or notice_id in seen_ids
+                or severity not in _NOTICE_SEVERITIES or tab not in _NOTICE_TABS
+                or not title or not message or expired_flag is None):
+            return None
+        seen_ids.add(notice_id)
+        if not expired_flag and len(notices) < 10:
+            notices.append(RemoteNotice(
+                notice_id=notice_id, severity=severity, tab=tab,
+                title=title, message=message, expires_at=str(entry.get("expires_at") or ""),
+            ))
+    expired_skus: dict[str, str] = {}
+    for raw_sku, raw_note in raw_expired.items():
+        if not isinstance(raw_sku, str) or not SKU_RE.fullmatch(raw_sku):
+            return None
+        note_value = raw_note.get("note", "Expired") if isinstance(raw_note, dict) else raw_note
+        note = _clean_notice_text(note_value, 120)
+        if not note:
+            return None
+        expired_skus[raw_sku] = note
+    return RemoteNoticesFeed(
+        notices=tuple(notices), expired_skus=MappingProxyType(expired_skus), source=source,
+    )
+
+
+def _github_raw_json(branch: str, rel_path: str) -> dict:
+    safe_branch = branch if branch in {"main", "dev"} else "main"
+    request = Request(
+        f"{GITHUB_RAW}/{safe_branch}/{rel_path}",
+        headers={"Accept": "application/json", "Cache-Control": "no-cache", "User-Agent": "ePlus-AI-Toolkit"},
+    )
+    with urlopen(request, timeout=5) as response:
+        return json.loads(response.read(256_000))
+
+
+def load_local_notices(repo: Path, *, now: float | None = None) -> RemoteNoticesFeed:
+    """Load validated notices/expired-SKU overrides from local cache or bundled catalog."""
+    cached = read_remote_notices_cache(repo)
+    if cached is not None:
+        parsed = parse_remote_notices(cached, now=now, source="cache")
+        if parsed is not None:
+            return parsed
+    bundled_path = repo / "assets" / "catalog" / "notices.json"
+    try:
+        bundled = json.loads(bundled_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return RemoteNoticesFeed()
+    parsed = parse_remote_notices(bundled, now=now, source="local")
+    return parsed if parsed is not None else RemoteNoticesFeed()
+
+
+def fetch_remote_notices(repo: Path, build: ToolkitBuild, *, now: float | None = None) -> RemoteNoticesFeed:
+    """Fetch maintainer notices and live expired SKUs cleanly, failing closed to cache/local."""
+    try:
+        data = _github_raw_json(build.update_branch, "assets/catalog/notices.json")
+        parsed = parse_remote_notices(data, now=now, source="remote")
+        if parsed is None:
+            raise ValueError("Invalid remote notices feed")
+        try:
+            write_remote_notices_cache(repo, data)
+        except OSError:
+            pass
+        return parsed
+    except (OSError, ValueError, KeyError, TypeError):
+        return load_local_notices(repo, now=now)
 
 
 def _github_json(path: str) -> dict:
@@ -775,7 +921,7 @@ PRO_STACK_NOT_OPENED_MARKER = "EPLUS_PRO_STACK_NOT_OPENED"
 _PRO_PRODUCT_ID = SKU_RE
 
 
-def parse_pro_stack_scan(output: str, limit: int = 30) -> list[dict] | None:
+def parse_pro_stack_scan(output: str, limit: int = 100) -> list[dict] | None:
     """Parse the Pro stacking scan result; ``None`` means no valid result.
 
     The result is untrusted subprocess text: every field is validated and no
@@ -808,18 +954,124 @@ def parse_pro_stack_scan(output: str, limit: int = 30) -> list[dict] | None:
 
 
 PRO_15_MONTH_PRODUCT = CATALOG.pro_15_month_product
+NEW_PRO_TRIAL_PRODUCTS = frozenset(CATALOG.new_pro_trial_products)
+
+
+def _dedupe_pro_rows(rows: list[dict]) -> list[dict]:
+    """Keep at most one row per product ID so one checkout never duplicates a SKU."""
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for item in rows:
+        product = item["product"]
+        if product in seen:
+            continue
+        seen.add(product)
+        unique.append(item)
+    return unique
+
+
+def _offer_is_skipped(item: dict) -> bool:
+    return bool(item.get("active") or item.get("tried_at") or item.get("expired"))
+
+
+def enrich_pro_trials_with_history(trials: list[dict], history: dict[str, dict],
+                                   expired_skus: Mapping[str, str] | None = None) -> list[dict]:
+    """Attach local history and expired-SKU metadata without altering scan order or tokens."""
+    expired = CATALOG.expired_skus if expired_skus is None else expired_skus
+    if not history and not expired:
+        return [dict(item) for item in trials]
+    enriched: list[dict] = []
+    for item in trials:
+        copy = dict(item)
+        product = copy.get("product", "")
+        entry = tried_entry_for(history, product, str(copy.get("offer") or ""))
+        if entry and entry.get("at"):
+            copy["tried_at"] = str(entry["at"])
+            copy["tried_runs"] = int(entry.get("runs") or 1)
+        if product in expired:
+            copy["expired"] = True
+            copy["expired_note"] = str(expired[product])
+        enriched.append(copy)
+    return enriched
+
+
+def pro_duplicate_skus(rows: list[dict]) -> list[str]:
+    """Return duplicate product IDs in order when multiple offers share one SKU."""
+    seen: set[str] = set()
+    dupes: list[str] = []
+    for item in rows:
+        product = item["product"]
+        if product in seen:
+            if product not in dupes:
+                dupes.append(product)
+        else:
+            seen.add(product)
+    return dupes
+
+
+def pro_default_selection_indices(trials: list[dict]) -> list[int]:
+    """Return initial SelectionList indices (1 untried non-active, non-expired offer per SKU)."""
+    seen: set[str] = set()
+    selected: list[int] = []
+    for i, item in enumerate(trials):
+        product = item["product"]
+        if _offer_is_skipped(item) or product in seen:
+            continue
+        seen.add(product)
+        selected.append(i)
+    return selected
+
+
+def pro_select_all_indices(trials: list[dict], current_selected: list[int] | None = None) -> list[int]:
+    """Return Select-all indices (every row when SKUs are unique, else 1 per SKU)."""
+    distinct_skus = {item["product"] for item in trials}
+    if len(distinct_skus) == len(trials):
+        return list(range(len(trials)))
+    current = set(current_selected or [])
+    by_product: dict[str, list[int]] = {}
+    for i, item in enumerate(trials):
+        by_product.setdefault(item["product"], []).append(i)
+    picked: list[int] = []
+    for indices in by_product.values():
+        chosen = next((i for i in indices if i in current), None)
+        if chosen is None:
+            chosen = next((i for i in indices if not _offer_is_skipped(trials[i])), None)
+        if chosen is None:
+            chosen = next((i for i in indices if not trials[i].get("active") and not trials[i].get("expired")), None)
+        if chosen is None:
+            chosen = next((i for i in indices if not trials[i].get("active")), indices[0])
+        picked.append(chosen)
+    return sorted(picked)
+
+
+def pro_offer_approval_specs(rows: list[dict],
+                             multi_offer_skus: set[str] | frozenset[str] | None = None) -> list[str]:
+    """Format approved selections, pinning Offer ID when a SKU exposes multiple offers."""
+    multi = multi_offer_skus or frozenset()
+    specs: list[str] = []
+    for item in rows:
+        product = item["product"]
+        offer = str(item.get("offer") or "")
+        if product in multi and offer:
+            specs.append(f"{product}:{offer}")
+        else:
+            specs.append(product)
+    return specs
 
 
 def filter_pro_offer_review(trials: list[dict], mode: object = "all",
-                            selected: list[int] | None = None) -> list[dict]:
+                            selected: list[int] | None = None,
+                            new_skus: frozenset[str] = NEW_PRO_TRIAL_PRODUCTS) -> list[dict]:
     """Filter display rows only; never modify billing or checkout inputs."""
-    if mode == "exclude15":
-        return [item for item in trials
-                if not item.get("active") and item["product"] != PRO_15_MONTH_PRODUCT]
     if mode == "custom":
         indices = set(selected or [])
         return [item for i, item in enumerate(trials) if i in indices]
-    return [item for item in trials if not item.get("active")]
+    available = [item for item in trials if not _offer_is_skipped(item)]
+    if mode == "exclude15":
+        return _dedupe_pro_rows([item for item in available if item["product"] != PRO_15_MONTH_PRODUCT])
+    if mode == "new":
+        return _dedupe_pro_rows([item for item in available if item["product"] in new_skus])
+    return _dedupe_pro_rows(available)
 
 
 def pro_stack_approval_message(trials: list[dict], account: str = "") -> str:

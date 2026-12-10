@@ -229,7 +229,7 @@ function getActivity() {
   return null;
 }
 
-function queryProducts(products) {
+function queryProducts(products, keepMap) {
   L(dexLoader);
   var Product = Java.use("com.android.billingclient.api.QueryProductDetailsParams$Product");
   var Params = Java.use("com.android.billingclient.api.QueryProductDetailsParams");
@@ -255,7 +255,7 @@ function queryProducts(products) {
             return;
           }
           var rows = [];
-          pdMap = {};
+          if (!keepMap) pdMap = {};
           for (var i = 0; list && i < list.size(); i++) {
             var pd = Java.cast(list.get(i), PD);
             var productId = String(pd.getProductId());
@@ -409,7 +409,7 @@ function queryPurchases() {
 
 function handle(message) {
   try {
-    if (message.action === "query") queryProducts(message.products || []);
+    if (message.action === "query") queryProducts(message.products || [], Boolean(message.keepMap));
     else if (!CATALOG_ONLY && message.action === "launch") launch(message);
     else if (!CATALOG_ONLY && message.action === "verify") queryPurchases();
   } catch (e) { S({ev: "error", where: String(message.action || "command"), message: String(e)}); }
@@ -677,6 +677,8 @@ def ensure_billing_module(device_module, remote_path, local_source):
 
 
 class FridaBridge:
+    MAX_QUERY_BATCH = 18
+
     def __init__(self, timeout=90, frida_port=27042, billing_module=DEFAULT_BILLING_MODULE,
                  billing_module_source=DEFAULT_BILLING_MODULE_SOURCE,
                  expected_account="", expected_device=""):
@@ -876,19 +878,36 @@ class FridaBridge:
             raise StateError("%s: %s" % (error.get("where", "Frida"), error.get("message", error)))
         return self.payloads.get(event) or {}
 
-    def query(self, products):
-        print("   [host] query %s" % products, flush=True)
+    def _query_batch(self, products, *, keep_map=False):
         self.events.setdefault("offers", threading.Event()).clear()
         self.payloads.pop("offers", None)
         self.payloads.pop("error", None)
-        self.script.post({"type": "command", "action": "query", "products": products})
+        command = {"type": "command", "action": "query", "products": products}
+        if keep_map:
+            command["keepMap"] = True
+        self.script.post(command)
         response = self._wait("offers")
-        self.query_incomplete = response.get("incomplete") is True
         rows = response.get("rows")
         if not isinstance(rows, list) or any(
                 not isinstance(row, dict) or not isinstance(row.get("product"), str) or not row["product"]
                 for row in rows):
             raise StateError("Invalid offer response from the billing query.")
+        return rows, (response.get("incomplete") is True)
+
+    def query(self, products):
+        products = list(products)
+        print("   [host] query %s" % products, flush=True)
+        if len(products) <= self.MAX_QUERY_BATCH:
+            rows, incomplete = self._query_batch(products)
+        else:
+            rows = []
+            incomplete = False
+            for start in range(0, len(products), self.MAX_QUERY_BATCH):
+                batch = products[start:start + self.MAX_QUERY_BATCH]
+                batch_rows, batch_incomplete = self._query_batch(batch, keep_map=start > 0)
+                rows.extend(batch_rows)
+                incomplete |= batch_incomplete
+        self.query_incomplete = incomplete
         print("   [host] offers=%d" % len(rows), flush=True)
         self._verify_billing_installer_account()
         return rows

@@ -24,6 +24,7 @@ Configured Google Play product IDs (SKUs) live in one file: [`assets/catalog/sku
 | Default reference product for read-only diagnostics | `pro_trials.reference_product` (must also appear in `pro_trials.products`). |
 | Plan A products change | Change `plan_a.base`, `plan_a.gmail_addon` or `plan_a.ultra`. |
 | Mark a different product with the 15-month Antigravity warning | Change `display.pro_15_month_product`. |
+| Label a read-only storage, annual, AI tier or Play-promo SKU without enabling checkout | Add SKU and display name to `reference_catalog.products` (maximum 100 entries). |
 
 Rules enforced by `sku_catalog.py` (an invalid catalog stops every tool before any query or checkout):
 

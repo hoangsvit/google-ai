@@ -65,12 +65,14 @@ $ShowDebug = $PSBoundParameters.ContainsKey("Debug") -and [bool]$PSBoundParamete
 . (Join-Path $PSScriptRoot "scripts/user-errors.ps1")
 
 function Show-Banner {
-    Write-Host ""
-    Write-Host "  ePlus AI Toolkit" -ForegroundColor Cyan
-    Write-Host "  Original: @gylive  |  Maintained: @hoangsvit" -ForegroundColor DarkGray
-    Write-Host "  https://eplus.dev" -ForegroundColor Blue
     $mode = if ($AllStages) { "All stages, from Step $StartStep" } else { "Step $Step" }
-    Write-Host ("  {0}" -f $mode) -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "  +--------------------------------------------------+" -ForegroundColor DarkCyan
+    Write-Host "  |  ePlus AI Toolkit                                |" -ForegroundColor Cyan
+    Write-Host "  |  Original: @gylive  |  Maintained: @hoangsvit    |" -ForegroundColor DarkGray
+    Write-Host "  |  https://eplus.dev                               |" -ForegroundColor Blue
+    Write-Host "  +--------------------------------------------------+" -ForegroundColor DarkCyan
+    Write-Host ("  Mode: {0}" -f $mode) -ForegroundColor Gray
 }
 function Stage([string]$Message) {
     if ($ShowDebug -or $Message -match '^Original Step [2-5]:' -or

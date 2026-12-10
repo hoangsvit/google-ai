@@ -12,6 +12,7 @@ import hashlib
 from importlib import metadata
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -27,6 +28,40 @@ GOOGLE_ONE = "com.google.android.apps.subscriptions.red"
 GOOGLE_PLAY = "com.android.vending"
 GOOGLE_ONE_PLAY_URL = f"https://play.google.com/store/apps/details?id={GOOGLE_ONE}"
 SAFE_TEXT = re.compile(r"^[a-zA-Z0-9._:/-]{1,90}$")
+SAFE_LABEL = re.compile(r"^[a-zA-Z0-9._:/ -]{1,64}$")
+_GETPROP_LINE_RE = re.compile(r"^\[([^\]]+)\]:\s*\[(.*)\]$")
+
+
+@dataclass(frozen=True)
+class HostEnvironment:
+    os_name: str
+    python_version: str
+    frida_version: str
+    frida_ok: bool
+    adb_source: str
+    adb_ready: bool
+
+
+@dataclass(frozen=True)
+class DeviceEnvironment:
+    serial: str
+    model: str
+    android_version: str
+    sdk_version: str
+    abi: str
+    emulator_hint: str
+    root_status: str
+    frida_running: bool | None
+    play_version: str
+    google_one_version: str
+
+
+@dataclass(frozen=True)
+class EnvironmentSnapshot:
+    status: str
+    host: HostEnvironment
+    device: DeviceEnvironment | None = None
+    device_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -64,6 +99,55 @@ def poll_connection() -> ConnectionStatus:
 def _clean(value: str, fallback: str = "unknown") -> str:
     text = value.strip()
     return text if SAFE_TEXT.fullmatch(text) else fallback
+
+
+def _clean_label(value: str, fallback: str = "") -> str:
+    text = " ".join(str(value or "").split())
+    return text if SAFE_LABEL.fullmatch(text) else fallback
+
+
+def adb_source_label(adb_path: str | None) -> str:
+    """Classify an ADB binary location without leaking user home directories."""
+    if not adb_path:
+        return "Missing"
+    normalized = str(adb_path).replace("\\", "/").casefold()
+    if "mumu" in normalized or "netease" in normalized:
+        return "MuMu ADB"
+    if "ldplayer" in normalized:
+        return "LDPlayer ADB"
+    if "platform-tools" in normalized:
+        if "google-ai" in normalized or Path(adb_path).resolve().parent.parent == Path(__file__).resolve().parent:
+            return "Bundled ADB"
+        return "SDK Platform-Tools"
+    return "System ADB"
+
+
+def read_host_environment(platform_name: str | None = None) -> HostEnvironment:
+    """Read host OS, Python, Frida and ADB status without subprocess calls."""
+    platform_name = platform_name or sys.platform
+    if platform_name == "darwin":
+        mac_ver = _clean_label(platform.mac_ver()[0])
+        os_name = f"macOS {mac_ver}".strip() if mac_ver else "macOS"
+    elif platform_name == "win32":
+        rel = _clean_label(platform.release())
+        os_name = f"Windows {rel}".strip() if rel else "Windows"
+    elif platform_name == "linux":
+        os_name = "Linux"
+    else:
+        os_name = _clean_label(platform.system(), "Unknown OS")
+    try:
+        frida = _clean(metadata.version("frida"), "")
+    except metadata.PackageNotFoundError:
+        frida = ""
+    adb = locate_adb(platform_name)
+    return HostEnvironment(
+        os_name=os_name,
+        python_version=_clean(platform.python_version(), "unknown"),
+        frida_version=frida,
+        frida_ok=frida == FRIDA_REQUIRED,
+        adb_source=adb_source_label(adb),
+        adb_ready=bool(adb),
+    )
 
 
 def locate_adb(platform_name: str | None = None) -> str | None:
@@ -121,17 +205,106 @@ def _run(adb: str, args: list[str]):
         return None
 
 
-def play_store_major_version(adb: str, serial: str) -> tuple[int | None, str]:
-    """Read Google Play Store (major, versionName) from dumpsys without side effects."""
+def _package_version_info(adb: str, serial: str, package_name: str) -> tuple[int | None, str]:
+    """Read Android package (major, versionName) from dumpsys without side effects."""
     if not adb or not serial:
         return None, ""
-    response = _run(adb, ["-s", serial, "shell", "dumpsys", "package", GOOGLE_PLAY])
+    response = _run(adb, ["-s", serial, "shell", "dumpsys", "package", package_name])
     if response is None or response.returncode != 0:
         return None, ""
     match = re.search(r"versionName=([0-9]+)(?:\.[0-9A-Za-z._-]+)?", response.stdout or "")
     if not match:
         return None, ""
     return int(match.group(1)), match.group(0).split("=", 1)[1]
+
+
+def play_store_major_version(adb: str, serial: str) -> tuple[int | None, str]:
+    """Read Google Play Store (major, versionName) from dumpsys without side effects."""
+    return _package_version_info(adb, serial, GOOGLE_PLAY)
+
+
+def parse_getprop_output(raw: str) -> dict[str, str]:
+    """Parse Android `getprop` lines cleanly."""
+    props: dict[str, str] = {}
+    for line in str(raw or "").splitlines():
+        match = _GETPROP_LINE_RE.match(line.strip())
+        if match:
+            props[match.group(1)] = match.group(2).strip()
+    return props
+
+
+def _detect_emulator_hint(props: dict[str, str]) -> str:
+    combined = " ".join(
+        props.get(key, "")
+        for key in ("ro.product.brand", "ro.product.manufacturer", "ro.product.model", "ro.hardware", "ro.build.fingerprint")
+    ).casefold()
+    if any(token in combined for token in ("mumu", "netease", "nemu", "nx_main")):
+        return "MuMu"
+    if "ldplayer" in combined or "vbox" in combined:
+        return "LDPlayer"
+    if "bluestacks" in combined:
+        return "BlueStacks"
+    if "ranchu" in combined or "goldfish" in combined or props.get("ro.kernel.qemu") == "1":
+        return "Emulator"
+    return _clean_label(props.get("ro.product.manufacturer") or props.get("ro.product.brand") or "")
+
+
+def collect_device_environment(adb: str, serial: str, *, hide_serial: bool = False) -> DeviceEnvironment:
+    """Collect read-only hardware/Android/package telemetry from one connected device."""
+    props_res = _run(adb, ["-s", serial, "shell", "getprop"])
+    props = parse_getprop_output(props_res.stdout) if props_res is not None and props_res.returncode == 0 else {}
+    model = _clean_label(props.get("ro.product.model", ""))
+    android_ver = _clean(props.get("ro.build.version.release", ""), "")
+    sdk_ver = _clean(props.get("ro.build.version.sdk", ""), "")
+    abi = _clean(props.get("ro.product.cpu.abi", ""), "")
+    emulator_hint = _detect_emulator_hint(props)
+
+    root_status = "unknown"
+    root_res = _run(adb, ["-s", serial, "shell", "id"])
+    if root_res is not None and root_res.returncode == 0:
+        if "uid=0(" in root_res.stdout:
+            root_status = "root"
+        else:
+            su_res = _run(adb, ["-s", serial, "shell", "which", "su"])
+            root_status = "su" if (su_res is not None and su_res.returncode == 0 and "su" in (su_res.stdout or "")) else "non-root"
+
+    frida_running: bool | None = None
+    ps_res = _run(adb, ["-s", serial, "shell", "ps", "-A"])
+    if ps_res is not None and ps_res.returncode == 0:
+        names = [line.split()[-1].casefold() for line in (ps_res.stdout or "").splitlines() if line.split()]
+        frida_running = any("frida" in name or "hluda" in name for name in names)
+
+    _, play_ver = _package_version_info(adb, serial, GOOGLE_PLAY)
+    _, one_ver = _package_version_info(adb, serial, GOOGLE_ONE)
+    return DeviceEnvironment(
+        serial="" if hide_serial else _clean(serial, ""),
+        model=model,
+        android_version=android_ver,
+        sdk_version=sdk_ver,
+        abi=abi,
+        emulator_hint=emulator_hint,
+        root_status=root_status,
+        frida_running=frida_running,
+        play_version=play_ver,
+        google_one_version=one_ver,
+    )
+
+
+def collect_environment_snapshot(poll_result: ConnectionStatus | None = None,
+                                 platform_name: str | None = None) -> EnvironmentSnapshot:
+    """Inspect host tools and (when exactly one ADB device is online) device telemetry."""
+    platform_name = platform_name or sys.platform
+    host = read_host_environment(platform_name)
+    status = poll_result if poll_result is not None else poll_connection()
+    if status.state != "connected":
+        return EnvironmentSnapshot(status=status.state, host=host, device=None, device_count=0)
+    if len(status.devices) != 1:
+        return EnvironmentSnapshot(status="ambiguous", host=host, device=None, device_count=len(status.devices))
+    adb = locate_adb(platform_name)
+    if not adb:
+        return EnvironmentSnapshot(status="missing_adb", host=host, device=None, device_count=len(status.devices))
+    device = collect_device_environment(adb, status.devices[0], hide_serial=(platform_name == "linux"))
+    return EnvironmentSnapshot(status="connected", host=host, device=device, device_count=1)
 
 
 _FINSKY_INSTALLER_DIGEST_RE = re.compile(

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "description": "Maintainer announcements and live expired-SKU status checked by the TUI on startup.",
+  "notices": [],
+  "expired_skus": {}
+}
