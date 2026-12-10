@@ -94,7 +94,23 @@ OFFER = "eft-12month"                               # Historical promotional off
 MODULE_REMOTE = "/data/local/tmp/module_521.apk"
 FRIDA_REMOTE = "/data/local/tmp/frida-server"
 FRIDA_REQUIRED = "16.5.9"
+FRIDA_PORT = 27042
+FRIDA_LOG = "/data/local/tmp/frida-server.log"
+# Frida's "preload optimization" loads the agent into zygote so it is inherited
+# by every app that forks afterwards. That poisons zygote and every app opened
+# later (Play Store hangs on its splash until AMS kills it with "start
+# timeout"). -P keeps injection per-target and leaves zygote untouched, so the
+# server can stay up between runs.
+FRIDA_ARGS = "-P -D"
 REPORT_DIR = Path("ultra0-report")
+
+# Set when Play Store could not be started, so callers can report the actual
+# cause (stuck splash, leaked Frida agent) instead of a bare process check.
+VENDING_DIAGNOSIS = ""
+# Logcat-events timestamp captured before a startup attempt; kill events
+# older than this belong to earlier attempts and must not be cited as the
+# cause of the current failure.
+_VENDING_ATTEMPT_MARKER = ""
 
 def report_filename(email: str) -> str:
     """Use the complete account identity without leaking it into filenames.
@@ -257,32 +273,166 @@ def ensure_frida_client():
     os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
+def _processes_matching(needle: str) -> list:
+    """Return (pid, cmdline) for /proc entries whose cmdline contains needle.
+
+    `pidof` compares the 15-byte kernel comm, so a renamed binary such as
+    frida-server-16.7.19 shows up as "frida-server-16" and stays invisible to
+    `pidof frida-server`, even while it keeps the Frida port busy.
+    """
+    script = (
+        "for p in /proc/[0-9]*; do "
+        "c=$(tr '\\000' ' ' < \"$p/cmdline\" 2>/dev/null); "
+        f"case \"$c\" in *{needle}*) echo \"${{p#/proc/}}|$c\";; esac; "
+        "done"
+    )
+    found = []
+    for line in sh("shell", script, timeout=25).splitlines():
+        pid, _, cmdline = line.partition("|")
+        if not pid.isdigit():
+            continue
+        # The scan script itself mentions frida-server in its own cmdline, so
+        # only trust processes whose executable is a frida-server binary.
+        argv0 = cmdline.split(" ", 1)[0]
+        if os.path.basename(argv0).startswith("frida-server"):
+            found.append((int(pid), cmdline.strip()))
+    return found
+
+
+def _frida_pids() -> list:
+    """Live Frida server PIDs, including binaries that pidof cannot name."""
+    named = [int(p) for p in sh("shell", "pidof frida-server || true").split() if p.isdigit()]
+    return named or [pid for pid, _ in _processes_matching("frida-server")]
+
+
+def _frida_port_owner():
+    """Listener line for FRIDA_PORT: "" when free, None when ss is unavailable."""
+    script = ("command -v ss >/dev/null 2>&1 || { echo __NO_SS__; exit 0; }; "
+              f"ss -ltnp 2>/dev/null | grep -E '[:.]{FRIDA_PORT}[[:space:]]' || true")
+    out = sh("shell", script, timeout=15)
+    if "__NO_SS__" in out:
+        return None
+    out = out.strip()
+    if out and "pid=" not in out:
+        # A shell-uid ss cannot name root-owned listeners on su-only
+        # devices; retry in the root context used for launch.
+        try:
+            rooted = sh("shell", f"su -c '{script}'", timeout=15).strip()
+        except (subprocess.TimeoutExpired, RuntimeError):
+            rooted = ""
+        if "pid=" in rooted:
+            out = rooted
+    return out
+
+
+def _reclaim_frida_port(owner: str) -> str:
+    """Stop the Frida server holding FRIDA_PORT and return the remaining owner."""
+    match = re.search(r"pid=(\d+)", owner or "")
+    if not match:
+        return owner
+    pid = int(match.group(1))
+    cmdline = sh("shell", f"tr '\\000' ' ' < /proc/{pid}/cmdline 2>/dev/null", timeout=10).strip()
+    if "frida-server" not in cmdline:
+        return owner
+    exe = sh("shell", f"readlink /proc/{pid}/exe 2>/dev/null || true", timeout=10).strip()
+    if exe and "frida-server" not in exe.rsplit("/", 1)[-1]:
+        warn(f"Port {FRIDA_PORT} holder pid {pid} is not a frida-server binary "
+             f"({exe[:80]}); leaving it alone.")
+        return owner
+    warn(f"Port {FRIDA_PORT} is held by pid {pid} ({cmdline[:64]}); stopping it.")
+    sh("shell", f"kill -9 {pid}")
+    time.sleep(1)
+    return _frida_port_owner()
+
+
+def frida_leaks() -> list:
+    """Zygote processes that already carry a loaded Frida agent.
+
+    Frida's preload optimization injects the agent into zygote, so every app
+    forked afterwards inherits it and Play Store deadlocks on its splash screen
+    until ActivityManager kills it with "start timeout". Only a device restart
+    clears that.
+
+    system_server is deliberately excluded: enumerating processes injects a
+    temporary agent there, but system_server forks no apps, Play Store still
+    starts, and stopping frida-server unloads the agent again.
+    """
+    script = (
+        "for n in zygote64 zygote; do "
+        "for p in $(pidof $n 2>/dev/null); do "
+        "grep -q frida-agent /proc/$p/maps 2>/dev/null && echo \"$n:$p\"; "
+        "done; done"
+    )
+    return sh("shell", script, timeout=25).split()
+
+
+def _frida_preload_disabled(pids) -> bool:
+    """True when every running frida-server was started with -P.
+
+    A server started without -P injects its agent into zygote on the next app
+    fork, which is what leaves Play Store stuck on its splash screen.
+    """
+    for pid in pids:
+        cmdline = sh("shell", f"tr '\\000' ' ' < /proc/{pid}/cmdline 2>/dev/null", timeout=10)
+        if "-P" not in cmdline and "--disable-preload" not in cmdline:
+            return False
+    return True
+
+
 def ensure_frida_server():
-    """Check running Frida version; replace 17.x with the matching 16.5.9 build."""
+    """Run the pinned Frida server, replacing incompatible or stray copies."""
     ensure_frida_client()
+    leaks = frida_leaks()
+    if leaks:
+        raise RuntimeError(
+            "A Frida agent is already loaded into the Android zygote process "
+            f"({', '.join(leaks)}); every app forked afterwards inherits it, so "
+            "Play Store cannot finish starting. Restart the Android device (not "
+            "just frida-server) and retry.")
     running = sh("shell", "pidof frida-server || true").strip()
+    pids = [int(p) for p in running.split() if p.isdigit()]
+    strays = []
+    if not pids:
+        strays = _processes_matching("frida-server")
+        pids = [pid for pid, _ in strays]
+        if strays:
+            listed = ", ".join(f"pid {pid} ({cmdline[:64]})" for pid, cmdline in strays)
+            warn(f"pidof missed a renamed Frida server: {listed}")
     try:
         deployed_version = sh("shell", f"{FRIDA_REMOTE} --version 2>/dev/null", timeout=12).strip()
     except subprocess.TimeoutExpired:
         deployed_version = ""
     must_restart = os.environ.pop("ULTRA0_FRIDA_RESTART_SERVER", "") == "1"
-    if running and deployed_version == FRIDA_REQUIRED and not must_restart:
-        ok(f"frida-server {FRIDA_REQUIRED} is running")
-        return
-    if running:
-        warn(f"Restarting frida-server (device version: {deployed_version or 'unknown'})")
-        for pid in running.split():
-            if pid.isdigit():
-                sh("shell", f"kill {pid}")
+    preload_disabled = True
+    if pids and not strays and deployed_version == FRIDA_REQUIRED and not must_restart:
+        preload_disabled = _frida_preload_disabled(pids)
+        if preload_disabled:
+            ok(f"frida-server {FRIDA_REQUIRED} is running")
+            return
+    if pids:
+        reason = ("preload enabled" if not preload_disabled
+                  else f"device version: {deployed_version or 'unknown'}")
+        warn(f"Restarting frida-server ({reason})")
+        for pid in pids:
+            sh("shell", f"kill {pid}")
         time.sleep(1)
-        remaining = sh("shell", "pidof frida-server || true").strip()
+        remaining = _frida_pids()
         if remaining:
-            for pid in remaining.split():
-                if pid.isdigit():
-                    sh("shell", f"su -c 'kill {pid}'")
+            for pid in remaining:
+                sh("shell", f"su -c 'kill {pid}'")
             time.sleep(1)
-        if sh("shell", "pidof frida-server || true").strip():
-            raise RuntimeError("Cannot stop old Frida server; restart MuMu and retry")
+            remaining = _frida_pids()
+        if remaining:
+            raise RuntimeError(
+                "Cannot stop the old Frida server (pid "
+                f"{', '.join(map(str, remaining))}); restart the Android device and retry.")
+    owner = _frida_port_owner()
+    if owner:
+        owner = _reclaim_frida_port(owner)
+    if owner:
+        raise RuntimeError(
+            f"Port {FRIDA_PORT} is already in use by another process ({owner[:160]}). "
+            "Restart the Android device and retry.")
     if deployed_version != FRIDA_REQUIRED:
         abi = sh("shell", "getprop ro.product.cpu.abi").strip()
         arch = {"arm64-v8a": "arm64", "armeabi-v7a": "arm", "armeabi": "arm",
@@ -301,16 +451,31 @@ def ensure_frida_server():
             output.write(source.read())
         sh("push", str(extracted), FRIDA_REMOTE, timeout=180, check=True)
         sh("shell", f"chmod 755 {FRIDA_REMOTE}", check=True)
+    # Never follow a pre-existing symlink at the predictable log path in
+    # shell-writable /data/local/tmp: remove links (and non-regular files)
+    # so the privileged redirect below creates a fresh regular file.
+    sh("shell", f"if [ -L {FRIDA_LOG} ] || ([ -e {FRIDA_LOG} ] && [ ! -f {FRIDA_LOG} ]); then rm -f {FRIDA_LOG}; fi", timeout=15)
     if "uid=0" in sh("shell", "id"):
-        sh("shell", f"nohup {FRIDA_REMOTE} -D >/dev/null 2>&1 &", timeout=15)
+        sh("shell", f"nohup {FRIDA_REMOTE} {FRIDA_ARGS} >{FRIDA_LOG} 2>&1 &", timeout=15)
     else:
-        sh("shell", f"su -c 'nohup {FRIDA_REMOTE} -D >/dev/null 2>&1 &'", timeout=15)
+        sh("shell", f"su -c 'nohup {FRIDA_REMOTE} {FRIDA_ARGS} >{FRIDA_LOG} 2>&1 &'", timeout=15)
     for _ in range(20):
         time.sleep(0.5)
         if sh("shell", "pidof frida-server || true").strip():
             ok(f"frida-server {FRIDA_REQUIRED} started")
             return
-    raise RuntimeError(f"frida-server {FRIDA_REQUIRED} could not start")
+    detail = sh("shell", f"tail -n 3 {FRIDA_LOG} 2>/dev/null || true", timeout=10).strip()
+    last = detail.splitlines()[-1][:200] if detail else ""
+    raise RuntimeError(f"frida-server {FRIDA_REQUIRED} could not start"
+                       + (f": {last}" if last else ""))
+
+
+def ensure_preflight():
+    """Run the Frida preflight with a readable message instead of a traceback."""
+    try:
+        ensure_frida_server()
+    except RuntimeError as exc:
+        sys.exit(f"❌ {exc}")
 
 
 def dismiss_play_account_dialog_on_mac() -> bool:
@@ -344,8 +509,53 @@ def dismiss_play_account_dialog_on_mac() -> bool:
     return False
 
 
+def diagnose_vending_startup() -> str:
+    """Explain a Play Store launch that produced no usable process.
+
+    `pidof` only reports a process after it sets its name, so a start that
+    deadlocks on the splash screen looks identical to "never launched". This
+    inspects ActivityManager, its kill log and any leaked Frida agent instead
+    of guessing.
+    """
+    script = (
+        "if dumpsys activity activities 2>/dev/null | grep -q 'Splash Screen com.android.vending'; "
+        "then echo splash; fi; "
+        "logcat -d -b events -t 200 2>/dev/null | grep 'am_kill' | grep 'com.android.vending' | tail -n 1; "
+        "for n in zygote64 zygote; do for p in $(pidof $n 2>/dev/null); do "
+        "grep -q frida-agent /proc/$p/maps 2>/dev/null && echo \"frida-leak:$n:$p\"; done; done"
+    )
+    try:
+        out = sh("shell", script, timeout=25)
+    except (subprocess.TimeoutExpired, RuntimeError):
+        return ""
+    lines = out.splitlines()
+    leak = next((line for line in lines if "frida-leak:" in line), "")
+    if leak:
+        target = leak.split("frida-leak:", 1)[1].strip()
+        return ("A Frida agent is already loaded into the Android zygote process "
+                f"({target}); every app forked afterwards inherits it, so Play Store "
+                "cannot finish starting. Restart the Android device (not just "
+                "frida-server) and retry.")
+    kill_event = next((line for line in lines if "am_kill" in line), "")
+    if kill_event and _VENDING_ATTEMPT_MARKER and kill_event[:18] < _VENDING_ATTEMPT_MARKER:
+        # Kill event predates this startup attempt; citing it would blame
+        # an earlier failure for the current one.
+        kill_event = ""
+    if "start timeout" in kill_event:
+        return ("Android killed Google Play Store after a start timeout. Restart the "
+                "Android device or clear Play Store data, then retry. Last event: "
+                f"{kill_event.strip()[:160]}")
+    if "splash" in out:
+        return ("Google Play Store is stuck on its splash screen. Restart the Android "
+                "device or clear Play Store data, then retry.")
+    return ""
+
+
 def ensure_vending(*, retry_startup: bool = False, restart: bool = False) -> bool:
     """Google Play Store must be running for BillingClient queries to complete."""
+    global VENDING_DIAGNOSIS, _VENDING_ATTEMPT_MARKER
+    VENDING_DIAGNOSIS = ""
+    _VENDING_ATTEMPT_MARKER = ""
     if sh("shell", f"pidof {VENDING}"):
         if not restart:
             ok("Google Play Store process is running")
@@ -359,6 +569,11 @@ def ensure_vending(*, retry_startup: bool = False, restart: bool = False) -> boo
             sh("shell", f"am force-stop {VENDING}", timeout=15, check=True)
     else:
         warn("Google Play Store is not running; attempting to start it...")
+    try:
+        marker_out = sh("shell", "logcat -d -b events -t 1 2>/dev/null", timeout=10).strip()
+        _VENDING_ATTEMPT_MARKER = marker_out.splitlines()[-1][:18] if marker_out else ""
+    except (subprocess.TimeoutExpired, RuntimeError):
+        _VENDING_ATTEMPT_MARKER = ""
     for attempt in range(2 if retry_startup else 1):
         if attempt:
             warn("Google Play Store did not start during the offer check; restarting it once.")
@@ -377,6 +592,9 @@ def ensure_vending(*, retry_startup: bool = False, restart: bool = False) -> boo
                 time.sleep(2)
                 return True
     warn("Google Play Store did not start. Open it manually or restart the emulator.")
+    VENDING_DIAGNOSIS = diagnose_vending_startup()
+    if VENDING_DIAGNOSIS:
+        warn(VENDING_DIAGNOSIS)
     return False
 
 
@@ -505,12 +723,14 @@ def nodes(xml: str):
         d = re.search(r'content-desc="([^"]*)"', s)
         b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s)
         c = re.search(r'class="([^"]*)"', s)
+        p = re.search(r'package="([^"]*)"', s)
         if not b:
             continue
         yield {
             "text": (t.group(1) if t else "") or "",
             "desc": (d.group(1) if d else "") or "",
             "cls": (c.group(1) if c else "") or "",
+            "pkg": (p.group(1) if p else "") or "",
             "x": (int(b.group(1)) + int(b.group(3))) // 2,
             "y": (int(b.group(2)) + int(b.group(4))) // 2,
         }
@@ -929,6 +1149,25 @@ def switch_play_and_google_one(target_email: str) -> dict:
     }
 
 
+def _active_account_emails(node_list) -> set[str]:
+    """Emails from nodes that explicitly label the active Play profile.
+
+    Only the localized active-profile labels count (for example an avatar
+    node described as "Signed in as <name> <email>"). A bare email
+    elsewhere in the hierarchy never proves which account is selected
+    for billing.
+    """
+    active = set()
+    for n in node_list:
+        # Real dumps always carry the owning package; only trust labels
+        # from Play Store itself. Unit fixtures may omit the key.
+        if n.get("pkg") not in (None, "", VENDING):
+            continue
+        if _ACTIVE_ACCOUNT_PREFIX_RE.match(n["desc"]):
+            active.update(_emails_in_text(n["desc"]))
+    return active
+
+
 def current_play_account(*, restart: bool = False) -> str:
     """Read the visible account from Play Store; unknown is not an account mismatch."""
     if restart:
@@ -953,33 +1192,49 @@ def current_play_account(*, restart: bool = False) -> str:
 
     opened_profile = False
     profile_nodes = list(nodes(xml))
-    active = set()
-    for n in profile_nodes:
-        # Preserve the localized account button labels and accept the new
-        # explicit English prefix, never an arbitrary email elsewhere.
-        if _ACTIVE_ACCOUNT_PREFIX_RE.match(n["desc"]):
-            active.update(_emails_in_text(n["desc"]))
+    active = _active_account_emails(profile_nodes)
+    # A just-restarted Play Store may still show its splash screen, which
+    # has neither an active-profile node nor the account-settings entry.
+    # Poll briefly instead of failing closed on a not-yet-rendered UI.
+    # (Restart path only; the tap path below runs after polling.)
+    attempts = 0
+    while restart and not active and attempts < 4:
+        time.sleep(2)
+        attempts += 1
+        xml = ui_xml()
+        if f'package="{VENDING}"' not in xml:
+            continue
+        profile_nodes = list(nodes(xml))
+        active = _active_account_emails(profile_nodes)
     if len(active) == 1:
         return next(iter(active))
     if len(active) > 1:
         warn("Conflicting active Play Store profiles. Select the intended profile manually and repeat Step 1.")
         return ""
     for n in profile_nodes:
-        if is_account_settings(n["desc"]):
+        if n.get("pkg") in (None, "", VENDING) and is_account_settings(n["desc"]):
             tap(n["x"], n["y"])
             time.sleep(3)
             opened_profile = True
             break
     # The profile popup may show multiple signed-in Google accounts. Its
     # first email is NOT necessarily the account currently selected for
-    # billing. Never infer identity from the first arbitrary UI node.
+    # billing. Never infer identity from the first arbitrary UI node,
+    # unless that node explicitly labels the active profile.
     emails = set()
-    for n in nodes(ui_xml()):
+    fallback_nodes = list(nodes(ui_xml()))
+    signed_in = _active_account_emails(fallback_nodes)
+    for n in fallback_nodes:
         for email in re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
                                 n["desc"] + " " + n["text"]):
             emails.add(email.lower())
     if opened_profile:
         sh("shell", "input keyevent 4")
+    if len(signed_in) == 1:
+        return next(iter(signed_in))
+    if len(signed_in) > 1:
+        warn("Conflicting active Play Store profiles. Select the intended profile manually and repeat Step 1.")
+        return ""
     if len(emails) > 1:
         warn("Multiple Google accounts are visible in Play Store; the active billing "
              "account cannot be identified safely. Select the intended account "
@@ -1241,6 +1496,8 @@ def list_plan_a_catalog() -> dict:
     report = {"status": "offer_query_failed", "offers": [], "account_binding_verified": False}
     if not ensure_vending(retry_startup=True, restart=True):
         report["status"] = "play_store_not_started"
+        if VENDING_DIAGNOSIS:
+            report["diagnosis"] = VENDING_DIAGNOSIS
         return report
     pid = launch_app() or launch_app()
     if not pid:
@@ -1347,7 +1604,7 @@ def do_check(serial=None):
     pick_device(serial)
     ensure_root()
     ensure_network()
-    ensure_frida_server()
+    ensure_preflight()
     ensure_module_apk()
     ensure_vending()
     try:
@@ -1399,7 +1656,7 @@ def main():
     pick_device(preferred=a.serial)
     ensure_root()
     ensure_network()
-    ensure_frida_server()
+    ensure_preflight()
     if a.catalog_only:
         catalog = list_plan_a_catalog()
         result_file = a.result_file
@@ -1415,6 +1672,8 @@ def main():
             print(f"Plan A monthly plans returned: {len(catalog['offers'])}", flush=True)
         else:
             print(f"Plan A scan incomplete ({catalog['status']}).", flush=True)
+            if catalog.get("diagnosis"):
+                print(f"   {catalog['diagnosis']}", flush=True)
         return 0
     ensure_module_apk()
     play_started = ensure_vending(retry_startup=a.list)

@@ -155,7 +155,10 @@ def ensure_frida_server(port=27042):
         sh("push", str(raw), remote, timeout=180, check=True)
         sh("shell", "chmod 755 %s" % remote, check=True)
     command = [ADB] + (["-s", SERIAL] if SERIAL else []) + [
-        "shell", "%s -l 0.0.0.0:%d" % (remote, port),
+        # -P disables Frida's preload optimization. Without it the agent is
+        # loaded into zygote and inherited by every app forked afterwards, so
+        # Play Store hangs on its splash until ActivityManager kills it.
+        "shell", "%s -P -l 0.0.0.0:%d" % (remote, port),
     ]
     FRIDA_PROCESS = subprocess.Popen(
         command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

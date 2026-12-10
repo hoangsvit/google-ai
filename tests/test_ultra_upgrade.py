@@ -353,6 +353,55 @@ class UltraUpgradeTests(unittest.TestCase):
         body = FRIDA_JS.split("onQueryPurchasesResponse: function(result, list) {", 1)[1].split("onQueryPurchasesResponse:", 1)[0]
         self.assertIn("L(dexLoader);", body.split("Purchase", 1)[0])
 
+    def test_frida_js_shutdown_ends_billing_connection(self):
+        from multiline_ultra import FRIDA_JS
+
+        self.assertIn("clientRef.endConnection()", FRIDA_JS)
+        self.assertIn('message.action === "shutdown"', FRIDA_JS)
+        self.assertIn('S({ev: "shutdown", ok: ok, message: error})', FRIDA_JS)
+        self.assertIn('if (message.action === "shutdown") handle(message);', FRIDA_JS)
+
+    def test_bridge_exit_ends_connection_before_unload_after_launch(self):
+        # After a billing flow is launched, __exit__ must post "shutdown"
+        # (which unregisters the BillingClient receiver in JS) before
+        # unloading the script; otherwise Play's late result broadcast
+        # invokes the dead Frida listener and crashes Google One.
+        from multiline_ultra import FridaBridge
+
+        order = []
+        bridge = FridaBridge.__new__(FridaBridge)
+        bridge.script = MagicMock()
+        bridge.session = MagicMock()
+        bridge.device = None
+        bridge.expected_device = "emulator-5554"
+        bridge.events = {}
+        bridge.payloads = {}
+        bridge._flow_launched = True
+
+        def post(message):
+            order.append(("post", message))
+            bridge._on_message({"type": "send", "payload": {"ev": "shutdown"}}, None)
+
+        bridge.script.post.side_effect = post
+        bridge.script.unload.side_effect = lambda: order.append(("unload", None))
+        bridge.__exit__(None, None, None)
+        self.assertEqual(2, len(order))
+        self.assertEqual({"type": "command", "action": "shutdown"}, order[0][1])
+        self.assertEqual(("unload", None), order[1])
+
+    def test_wait_for_purchase_callback_returns_payload_or_empty_on_timeout(self):
+        from multiline_ultra import FridaBridge
+
+        bridge = FridaBridge.__new__(FridaBridge)
+        bridge.events = {}
+        bridge.payloads = {"purchase_cb": {"code": 0, "message": ""}}
+        bridge.timeout = 5
+        self.assertEqual({"code": 0, "message": ""},
+                         bridge.wait_for_purchase_callback(timeout=1))
+
+        bridge.payloads = {}
+        self.assertEqual({}, bridge.wait_for_purchase_callback(timeout=0.05))
+
     def test_upgrade_method_labels(self):
         expected = {
             CHARGE_FULL_PRICE: "Pay full price today (Default)",

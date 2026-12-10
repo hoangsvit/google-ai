@@ -11,10 +11,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from textual.widgets import Button, Static
+from textual.widgets import Button, Static, TextArea
 
 import pro_trial_stack as stack
-from tui import GoogleAITUI, ProOfferReview
+from tui import GoogleAITUI, LogViewerModal, ProOfferReview
 from tui_core import parse_pro_stack_scan, pro_stack_approval_message, filter_pro_offer_review
 
 SERIAL = "emulator-5554"
@@ -34,6 +34,8 @@ class FakeBridge:
         self.launch_result = {"code": 0} if launch_result is None else launch_result
         self.launched = []
         self.queried = []
+        self.callback_payload = None
+        self.wait_calls = []
 
     def __enter__(self):
         return self
@@ -48,6 +50,10 @@ class FakeBridge:
     def launch(self, message):
         self.launched.append(message)
         return self.launch_result
+
+    def wait_for_purchase_callback(self, timeout=None):
+        self.wait_calls.append(timeout)
+        return self.callback_payload or {}
 
 
 def run_stack(bridge, **kwargs):
@@ -186,6 +192,39 @@ class RunTests(unittest.TestCase):
         message = bridge.launched[0]
         self.assertEqual(["g1.2tb.ai.6months_eft"], message["expectedProducts"])
         self.assertIn(stack.LAUNCHED_MARKER, text)
+
+    def test_launch_excludes_15_and_18_month_offers_from_bundle(self):
+        """15/18-month offers poison the whole checkout, so they are
+        dropped at launch even when approved (docs/ultra-bundle-checkout.md)."""
+        rows = [row("g1.2tb.ai.15months_eft", period="P15M"),
+                row("g1.2tb.ai.18months_eft", period="P18M"),
+                row("g1.2tb.ai.6months_eft")]
+        bridge = FakeBridge(rows)
+        code, text, _ = run_stack(bridge, launch=True, approved={
+            "g1.2tb.ai.15months_eft", "g1.2tb.ai.18months_eft", "g1.2tb.ai.6months_eft"})
+        self.assertEqual(0, code)
+        self.assertEqual(["g1.2tb.ai.6months_eft"], bridge.launched[0]["expectedProducts"])
+        self.assertIn("Excluded from checkout", text)
+        self.assertIn(stack.LAUNCHED_MARKER, text)
+
+    def test_launch_with_only_excluded_offers_never_opens_checkout(self):
+        bridge = FakeBridge([row("g1.2tb.ai.15months_eft", period="P15M")])
+        code, text, _ = run_stack(bridge, launch=True,
+                                  approved={"g1.2tb.ai.15months_eft"})
+        self.assertEqual(1, code)
+        self.assertEqual([], bridge.launched)
+        self.assertIn(stack.NOT_OPENED_MARKER, text)
+        self.assertIn("Excluded from checkout", text)
+
+    def test_launch_waits_for_purchase_callback_and_reports_it(self):
+        bridge = FakeBridge([row("g1.2tb.ai.6months_eft")])
+        bridge.callback_payload = {"code": 3, "message": "The item is unavailable for this user."}
+        code, text, _ = run_stack(bridge, launch=True, approved={"g1.2tb.ai.6months_eft"})
+        self.assertEqual(0, code)
+        self.assertEqual([300], bridge.wait_calls)
+        self.assertIn(stack.LAUNCHED_MARKER, text)
+        self.assertIn("Purchase callback from Google Play (code=3)", text)
+        self.assertIn("unavailable for this user", text)
 
     def test_launch_refuses_when_approved_product_is_no_longer_observed(self):
         bridge = FakeBridge(self.ROWS)
@@ -641,6 +680,27 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Ready", str(app.query_one("#stage_pro", Static).render()))
                     run.assert_not_called()
                     app._accounts_loading = False
+
+    async def test_log_viewer_modal_shows_text_and_guards_empty_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = GoogleAITUI(repo=Path(directory))
+            with patch.object(app, "_poll_connection"):
+                async with app.run_test(size=(90, 20)) as pilot:
+                    copied = []
+                    app._copy_text_to_clipboard = lambda text: copied.append(text) or True
+                    app.push_screen(LogViewerModal("alpha\nbeta"))
+                    await settle(app, pilot, lambda: isinstance(app.screen, LogViewerModal))
+                    area = app.screen.query_one("#log_modal_text", TextArea)
+                    self.assertTrue(area.read_only)
+                    self.assertEqual(area.text, "alpha\nbeta")
+                    await press(app, pilot, "#modal_copy_log")
+                    self.assertEqual(copied, ["alpha\nbeta"])
+                    await pilot.press("escape")
+                    await settle(app, pilot, lambda: not isinstance(app.screen, LogViewerModal))
+                    app.push_screen(LogViewerModal(""))
+                    await settle(app, pilot, lambda: isinstance(app.screen, LogViewerModal))
+                    await press(app, pilot, "#modal_copy_log")
+                    self.assertEqual(copied, ["alpha\nbeta"])
 
     async def test_cancel_review_never_launches(self):
         for cancel_with_escape in (False, True):

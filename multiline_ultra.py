@@ -407,16 +407,35 @@ function queryPurchases() {
   clientRef.queryPurchasesAsync(Params.newBuilder().setProductType("subs").build(), callback.$new());
 }
 
+function shutdown() {
+  // Unregister the BillingClient broadcast receiver before the host
+  // unloads this script. Otherwise Play's purchase-result broadcast can
+  // still arrive after checkout closes and invoke the Frida listener,
+  // crashing Google One in freed agent memory (SIGSEGV in the injected
+  // billingclient receiver, observed 2026-12-10 19:35).
+  var ok = true, error = "";
+  try {
+    L(dexLoader);
+    if (clientRef) clientRef.endConnection();
+  } catch (e) { ok = false; error = String(e); }
+  billingReady = false;
+  S({ev: "shutdown", ok: ok, message: error});
+}
+
 function handle(message) {
   try {
-    if (message.action === "query") queryProducts(message.products || []);
+    if (message.action === "shutdown") shutdown();
+    else if (message.action === "query") queryProducts(message.products || []);
     else if (!CATALOG_ONLY && message.action === "launch") launch(message);
     else if (!CATALOG_ONLY && message.action === "verify") queryPurchases();
   } catch (e) { S({ev: "error", where: String(message.action || "command"), message: String(e)}); }
 }
 
 function commandHandler(message) {
-  if (!billingReady) pending.push(message);
+  // Shutdown must run even before billing reports ready; otherwise it
+  // sits in the pending queue while the host unloads this script.
+  if (message.action === "shutdown") handle(message);
+  else if (!billingReady) pending.push(message);
   else handle(message);
   recv("command", commandHandler);
 }
@@ -695,6 +714,7 @@ class FridaBridge:
         self._adb = None
         self._billing_marker = ""
         self._installer_account_verified = False
+        self._flow_launched = False
 
     def _verify_billing_installer_account(self):
         if self._installer_account_verified or not self.expected_account or not self.expected_device:
@@ -832,6 +852,24 @@ class FridaBridge:
             bridge.__exit__(None, None, None)
 
     def __exit__(self, exc_type, exc_value, traceback):
+        if self.script and getattr(self, "_flow_launched", False):
+            # End the BillingClient connection (unregistering its purchase
+            # receiver) BEFORE unloading the script: Play can deliver the
+            # flow result broadcast seconds later, after the user finishes
+            # checkout, and invoking the dead Frida listener crashes
+            # Google One (SIGSEGV observed 2026-12-10 19:35).
+            try:
+                waiter = self.events.setdefault("shutdown", threading.Event())
+                waiter.clear()
+                self.payloads.pop("shutdown", None)
+                self.script.post({"type": "command", "action": "shutdown"})
+                waiter.wait(3)
+                payload = self.payloads.get("shutdown") or {}
+                if payload.get("ok") is False:
+                    print("Billing cleanup reported an error: %s"
+                          % payload.get("message", ""), flush=True)
+            except Exception:
+                pass
         if self.script:
             try:
                 self.script.unload()
@@ -899,7 +937,23 @@ class FridaBridge:
         self.payloads.pop("launched", None)
         self.payloads.pop("error", None)
         self.script.post({"type": "command", **message})
+        # The checkout may still open after a wait timeout; __exit__ must
+        # end the BillingClient connection before unloading either way.
+        self._flow_launched = True
         return self._wait("launched")
+
+    def wait_for_purchase_callback(self, timeout=None):
+        """Wait for the PurchasesUpdatedListener callback, if one arrives.
+
+        Interactive launch flows should call this while the user completes
+        checkout on the device: the callback is only delivered to the
+        still-connected listener, and ending the session first can turn
+        the result into a generic billing-unavailable error.
+        """
+        waiter = self.events.setdefault("purchase_cb", threading.Event())
+        if "purchase_cb" not in self.payloads:
+            waiter.wait(self.timeout if timeout is None else timeout)
+        return self.payloads.get("purchase_cb") or {}
 
     def verify(self):
         if not self.device:

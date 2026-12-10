@@ -91,6 +91,48 @@ class DeviceDiagnosticsTests(unittest.TestCase):
             self.assertEqual(commands.count(launch), expected_launches)
             self.assertEqual(commands.count(f"am force-stop {mod.VENDING}"), int(retry))
 
+    def test_play_store_start_timeout_is_explained(self):
+        kill_event = ("12-10 18:11:18 I am_kill : "
+                      "[0,8636,com.android.vending,-10000,start timeout]")
+        def shell(*args, **kwargs):
+            command = args[-1]
+            if "am_kill" in command:
+                return kill_event
+            return ""
+        with patch.object(mod.sys, "platform", "win32"), \
+             patch.object(mod, "sh", side_effect=shell), \
+             patch.object(mod.time, "sleep"):
+            self.assertFalse(mod.ensure_vending(retry_startup=True))
+        self.assertIn("start timeout", mod.VENDING_DIAGNOSIS)
+        self.assertIn("Restart the Android device", mod.VENDING_DIAGNOSIS)
+
+    def test_play_store_stuck_on_splash_is_explained(self):
+        def shell(*args, **kwargs):
+            command = args[-1]
+            if "dumpsys activity" in command:
+                return "splash"
+            return ""
+        with patch.object(mod.sys, "platform", "win32"), \
+             patch.object(mod, "sh", side_effect=shell), \
+             patch.object(mod.time, "sleep"):
+            self.assertFalse(mod.ensure_vending(retry_startup=True))
+        self.assertIn("splash screen", mod.VENDING_DIAGNOSIS)
+
+    def test_play_store_diagnosis_prefers_leaked_frida_agent(self):
+        def shell(*args, **kwargs):
+            command = args[-1]
+            if "frida-agent" in command:
+                return "frida-leak:zygote64:1132"
+            if "am_kill" in command:
+                return "I am_kill : [0,8636,com.android.vending,-10000,start timeout]"
+            return ""
+        with patch.object(mod.sys, "platform", "win32"), \
+             patch.object(mod, "sh", side_effect=shell), \
+             patch.object(mod.time, "sleep"):
+            self.assertFalse(mod.ensure_vending(retry_startup=True))
+        self.assertIn("frida-server", mod.VENDING_DIAGNOSIS)
+        self.assertIn("zygote64:1132", mod.VENDING_DIAGNOSIS)
+
     def test_play_store_already_running_is_not_restarted(self):
         with patch.object(mod, "sh", return_value="1234") as adb:
             mod.ensure_vending(retry_startup=True)
@@ -99,13 +141,14 @@ class DeviceDiagnosticsTests(unittest.TestCase):
     def test_catalog_restarts_play_store_even_when_running(self):
         with (
             patch.object(mod.sys, "platform", "win32"),
-            patch.object(mod, "sh", side_effect=["1234", "", "", "5678"]) as adb,
+            patch.object(mod, "sh", side_effect=["1234", "", "", "", "5678"]) as adb,
             patch.object(mod.time, "sleep"),
         ):
             self.assertTrue(mod.ensure_vending(retry_startup=True, restart=True))
         self.assertEqual(adb.call_args_list, [
             call("shell", f"pidof {mod.VENDING}"),
             call("shell", f"am force-stop {mod.VENDING}", timeout=15, check=True),
+            call("shell", "logcat -d -b events -t 1 2>/dev/null", timeout=10),
             call("shell", f"monkey -p {mod.VENDING} -c android.intent.category.LAUNCHER 1", timeout=30),
             call("shell", f"pidof {mod.VENDING}"),
         ])
@@ -117,6 +160,17 @@ class DeviceDiagnosticsTests(unittest.TestCase):
         ):
             self.assertEqual(mod.list_plan_a_catalog()["status"], "play_store_not_started")
         play.assert_called_once_with(retry_startup=True, restart=True)
+        google_one.assert_not_called()
+
+    def test_plan_a_catalog_reports_play_store_diagnosis(self):
+        with (
+            patch.object(mod, "ensure_vending", return_value=False),
+            patch.object(mod, "VENDING_DIAGNOSIS", "Restart the Android device and retry."),
+            patch.object(mod, "launch_app") as google_one,
+        ):
+            report = mod.list_plan_a_catalog()
+        self.assertEqual(report["status"], "play_store_not_started")
+        self.assertEqual(report["diagnosis"], "Restart the Android device and retry.")
         google_one.assert_not_called()
 
     def test_checkout_account_read_restarts_play_store_before_ui_capture(self):
@@ -136,6 +190,64 @@ class DeviceDiagnosticsTests(unittest.TestCase):
             with patch.object(mod, "ui_xml", side_effect=capture) as ui:
                 self.assertEqual(mod.current_play_account(restart=True), "selected@example.test")
                 ui.assert_called_once_with()
+
+    def test_restart_poll_waits_for_play_store_splash_to_clear(self):
+        # A freshly restarted Play Store can still show its splash screen
+        # (no account nodes at all), or a settings entry whose profile has
+        # not rendered yet. The restart path polls briefly instead of
+        # failing closed or tapping into a not-yet-ready UI.
+        settings = [{"desc": "Account and settings", "text": "", "x": 1, "y": 2}]
+        with patch.object(mod.sys, "platform", "win32"), \
+             patch.object(mod, "sh", return_value=""), \
+             patch.object(mod, "_launch_package_ui", return_value=True), \
+             patch.object(mod.time, "sleep"), \
+             patch.object(mod, "tap") as tap, \
+             patch.object(mod, "ui_xml",
+                          return_value='<node package="com.android.vending"/>') as ui, \
+             patch.object(mod, "nodes", side_effect=[
+                 settings, [{"desc": "Google Account: selected@example.test"}]]):
+            self.assertEqual(mod.current_play_account(restart=True), "selected@example.test")
+        self.assertEqual(ui.call_count, 2)
+        tap.assert_not_called()
+
+    def test_signed_in_profile_in_fallback_dump_identifies_account(self):
+        # The first dump has no profile node (UI still rendering); the
+        # fallback dump shows the explicit "Signed in as" avatar node.
+        # That node, not an arbitrary email, identifies the account.
+        with patch.object(mod, "ui_xml", side_effect=[
+                 '<node package="com.android.vending"/>',
+                 '<node package="com.android.vending"/>']), \
+             patch.object(mod, "nodes", side_effect=[
+                 [{"desc": "", "text": ""}],
+                 [{"desc": "Signed in as Selected User selected@example.com\nAccount and settings",
+                   "text": ""}]]), \
+             patch.object(mod, "tap") as tap:
+            self.assertEqual(mod.current_play_account(), "selected@example.com")
+        tap.assert_not_called()
+
+    def test_signed_in_label_from_other_package_is_not_trusted(self):
+        with patch.object(mod, "ui_xml", side_effect=[
+                 '<node package="com.android.vending"/>',
+                 '<node package="com.android.vending"/>']), \
+             patch.object(mod, "nodes", side_effect=[
+                 [{"desc": "", "text": "", "pkg": "com.android.vending"}],
+                 [{"desc": "Signed in as Selected User selected@example.com",
+                   "text": "", "pkg": "com.example.other"}]]), \
+             patch.object(mod, "tap") as tap:
+            self.assertEqual(mod.current_play_account(), "")
+        tap.assert_not_called()
+
+    def test_diagnose_ignores_kill_event_older_than_attempt_marker(self):
+        old = ("12-10 19:00:00.000  1304  1317 I am_kill: [0,1234,com.android.vending,0,"
+               "start timeout,123456]")
+        with patch.object(mod, "_VENDING_ATTEMPT_MARKER", "12-10 20:00:00.000"), \
+             patch.object(mod, "sh", return_value=old):
+            self.assertEqual("", mod.diagnose_vending_startup())
+        recent = ("12-10 20:05:00.000  1304  1317 I am_kill: [0,1234,com.android.vending,0,"
+                  "start timeout,123456]")
+        with patch.object(mod, "_VENDING_ATTEMPT_MARKER", "12-10 20:00:00.000"), \
+             patch.object(mod, "sh", return_value=recent):
+            self.assertIn("start timeout", mod.diagnose_vending_startup())
 
     def test_unknown_account_fails_closed_without_launching(self):
         with patch.object(mod, "current_play_account", return_value=""), \
