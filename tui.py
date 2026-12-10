@@ -35,13 +35,14 @@ from textual.widgets import Button, Input, Link, RichLog, Select, SelectionList,
 
 from offer_discovery import parse_step1, offer_details
 from sku_catalog import CATALOG, adaptive_plan_labels, display_plan_name
-from tui_core import STAGES, Outcome, UpdateStatus, check_toolkit_update, toolkit_build, \
+from tui_core import STAGES, Outcome, RemoteNotice, RemoteNoticesFeed, UpdateStatus, check_toolkit_update, toolkit_build, \
     command_for_step, mask_email, account_picker_options, redact_diagnostic, \
     needs_setup, outcome_for_stage, read_fresh_report, cli_issue_outcome, \
     readable_issue_line, report_summary, safe_launch_diagnostic, validate_step, \
     offer_list_state, pro_scan_is_partial, parse_pro_stack_scan, filter_pro_offer_review, PRO_15_MONTH_PRODUCT, \
     PRO_STACK_SCAN_MARKER, PRO_STACK_LAUNCHED_MARKER, PRO_STACK_CHANGED_MARKER, PRO_STACK_NOT_OPENED_MARKER, \
-    enrich_pro_trials_with_history, pro_default_selection_indices, pro_duplicate_skus, \
+    enrich_pro_trials_with_history, fetch_remote_notices, load_local_notices, \
+    pro_default_selection_indices, pro_duplicate_skus, \
     pro_offer_approval_specs, pro_select_all_indices
 from device_diagnostics import (
     ANDROID_16_SDK, FRIDA_REQUIRED, ConnectionDiagnosis, ConnectionStatus,
@@ -54,7 +55,10 @@ from ultra_upgrade import (
     UPGRADE_LAUNCHED, UPGRADE_SCAN, parse_upgrade_scan, replacement_mode_label,
     upgrade_approval_digest, upgrade_review_text,
 )
-from stage_history import clear_pro_history, latest_history, read_history, read_pro_history, record_history, record_pro_history
+from stage_history import (
+    clear_pro_history, dismiss_notice_id, latest_history, read_dismissed_notices,
+    read_history, read_pro_history, record_history, record_pro_history,
+)
 from ui_components import (
     COMPONENT_CSS, AlertBanner, AppButton, FooterKeyButton, GuideCard,
     PanelCard, SegmentedTabs, StatusBadge, StatusCard, TabButton,
@@ -69,6 +73,7 @@ _SELECT_BADGES = {
     "new_dim": (" NEW ", "#64748b on #121c27"),
     "pro": (" PRO ", "bold #34d399 on #0f2520"),
     "pro_dim": (" PRO ", "#64748b on #121c27"),
+    "exp": (" EXP ", "bold #f87171 on #261419"),
     "15m": (" 15M ", "bold #fbbf24 on #221a0f"),
     "cus": (" CUS ", "bold #7dd3fc on #162638"),
 }
@@ -371,7 +376,7 @@ class ProOfferReview(ModalScreen[list[str] | None]):
 
     @staticmethod
     def _is_dimmed(item: dict) -> bool:
-        return bool(item.get("active") or item.get("tried_at"))
+        return bool(item.get("active") or item.get("tried_at") or item.get("expired"))
 
     def _display_plan_label(self, item: dict) -> str:
         label = self._plan_labels[id(item)]
@@ -386,7 +391,10 @@ class ProOfferReview(ModalScreen[list[str] | None]):
     def _choice_label(self, item: dict) -> Text:
         dimmed = self._is_dimmed(item)
         is_new = item["product"] in self._new_skus
-        kind = ("new_dim" if dimmed else "new") if is_new else ("pro_dim" if dimmed else "pro")
+        if item.get("expired"):
+            kind = "exp"
+        else:
+            kind = ("new_dim" if dimmed else "new") if is_new else ("pro_dim" if dimmed else "pro")
         text = self._display_plan_label(item)
         offer = self._offer_tag(item)
         if offer and offer not in {"trial", "freetrial", "o"} and f"[{offer}]" not in text:
@@ -394,6 +402,10 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         suffix: tuple[str, str] | None = None
         if item.get("active"):
             suffix = (" · Active in Play", "#fbbf24")
+        elif item.get("expired"):
+            expired_note = str(item.get("expired_note") or "").strip()
+            exp_text = f" · Expired ({expired_note})" if expired_note and expired_note != "Expired" else " · Expired"
+            suffix = (exp_text, "#f87171")
         elif item.get("tried_at"):
             tried_at = str(item["tried_at"])
             short_date = tried_at[5:10] if len(tried_at) >= 10 else tried_at
@@ -421,6 +433,8 @@ class ProOfferReview(ModalScreen[list[str] | None]):
             dimmed = self._is_dimmed(item)
             if item.get("active"):
                 note = Text("Active", style="bold #fbbf24")
+            elif item.get("expired"):
+                note = Text("Expired", style="bold #f87171")
             elif item.get("tried_at"):
                 note = Text("15m · Tried" if item["product"] == PRO_15_MONTH_PRODUCT else "Tried", style="#94a3b8")
             elif item["product"] == PRO_15_MONTH_PRODUCT:
@@ -544,7 +558,12 @@ class ProOfferReview(ModalScreen[list[str] | None]):
             reset_btn.display = is_custom and tried_any
             reset_btn.disabled = not (is_custom and tried_any)
         active_skipped = sum(1 for item in self.trials if item.get("active"))
-        tried_skipped = sum(1 for item in self.trials if not item.get("active") and item.get("tried_at"))
+        expired_skipped = sum(
+            1 for item in self.trials if not item.get("active") and not item.get("tried_at") and item.get("expired")
+        )
+        tried_skipped = sum(
+            1 for item in self.trials if not item.get("active") and not item.get("expired") and item.get("tried_at")
+        )
         if duplicates:
             count_text: object = Text(
                 f"Pick only 1 Offer ID per SKU ({', '.join(duplicates)}).",
@@ -562,6 +581,8 @@ class ProOfferReview(ModalScreen[list[str] | None]):
             skips = []
             if active_skipped:
                 skips.append(f"{active_skipped} active in Play")
+            if expired_skipped:
+                skips.append(f"{expired_skipped} expired")
             if tried_skipped:
                 skips.append(f"{tried_skipped} previously tried")
             if skips:
@@ -571,10 +592,16 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         self.query_one("#pro_review_rows", Static).update(self._offer_table(rows))
         warning = ("Community reports possible Antigravity limits for the 15-month trial; "
                    "not confirmed by Google. " if any(item["product"] == PRO_15_MONTH_PRODUCT for item in rows) else "")
+        expired_warn = (
+            "Includes expired-marked SKU(s); verify availability in Google Play before subscribing. "
+            if any(item.get("expired") for item in rows) else ""
+        )
         skip_notes = ""
         if not is_custom:
             if active_skipped:
                 skip_notes += "Active in Play offer(s) skipped by default; use Custom Selection to review. "
+            if expired_skipped:
+                skip_notes += "Expired SKU(s) skipped by default; use Custom Selection to review. "
             if tried_skipped:
                 skip_notes += "Previously tried offer(s) skipped by default; use Custom Selection or Reset tried. "
         multi_note = (
@@ -584,7 +611,7 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         )
         self.query_one("#pro_review_warning", Static).update(
             ("Partial scan. All Offers includes only offers observed in this scan. " if self.partial else "")
-            + skip_notes + multi_note + warning + "Antigravity compatibility is not guaranteed.")
+            + skip_notes + multi_note + expired_warn + warning + "Antigravity compatibility is not guaranteed.")
 
     @on(Button.Pressed, "#pro_review_continue")
     def continue_review(self) -> None:
@@ -1252,6 +1279,14 @@ class GoogleAITUI(App[None]):
     #progress .verified { background: #0f2520; color: #34d399; text-style: bold; }
     #settings_banner_prefix { width: auto; color: #7dd3fc; text-wrap: nowrap; }
     #update_status { width: 1fr; height: auto; color: #cbd9e6; }
+    #remote_notice_bar {
+        display: none; height: auto; min-height: 1; margin-bottom: 1; padding: 0 1;
+    }
+    #remote_notice_bar.tone-warn { border-left: thick #f59e0b; background: #221a0f; color: #fef3c7; }
+    #remote_notice_bar.tone-err { border-left: thick #f87171; background: #261419; color: #fee2e2; }
+    #remote_notice_bar.tone-info { border-left: thick #38bdf8; background: #0c131d; color: #f1f6fb; }
+    #remote_notice_text { width: 1fr; height: auto; padding: 0 1 0 0; }
+    #remote_notice_dismiss { width: auto; min-width: 9; height: 1; min-height: 1; border: none; padding: 0 1; }
     #pro_new_badge { margin: 1 0 1 1; }
     #pro_meta_hint, #ultra_meta_hint { text-align: right; color: #68829b; }
     #history { display: none; background: #0c131d; border: round #1f3348; padding: 0 1; margin-top: 1; color: #9cb3c9; }
@@ -1334,6 +1369,7 @@ class GoogleAITUI(App[None]):
     Screen.compact .ep-meta-text { margin: 0 0 0 1; }
     Screen.compact .ep-slot-footer { min-height: 1; margin-top: 0; }
     Screen.compact #quick_hint, Screen.compact #read_only, Screen.compact #settings_env_panel { display: none; }
+    Screen.compact #remote_notice_bar { margin-bottom: 0; }
     Screen.compact #debug_log { height: 5; margin-bottom: 0; }
     Screen.compact #settings_group .workflow-step,
     Screen.compact #welcome_panel .workflow-step,
@@ -1435,6 +1471,11 @@ class GoogleAITUI(App[None]):
         self._pending_pro_launch_items: list[dict] = []
         self._env_snapshot: EnvironmentSnapshot | None = None
         self._probed_env_devices: tuple[str, ...] = ()
+        self._active_tab: str = self.initial_tab
+        self._remote_feed: RemoteNoticesFeed = load_local_notices(self.repo)
+        self._dismissed_notices: set[str] = set(read_dismissed_notices(self.repo))
+        self._notified_remote_ids: set[str] = set()
+        self._visible_remote_notice_id: str | None = None
 
     def compose(self) -> ComposeResult:
         yield DashboardHeader(self.title)
@@ -1538,6 +1579,9 @@ class GoogleAITUI(App[None]):
                             yield AppButton("Run sequence from step", tone="neutral", id="sequence")
                             yield AppButton("Run all", tone="neutral", id="run_all")
                             yield Static("Ultra Steps 1–3 can open checkout and require confirmation.", id="read_only")
+                    with Horizontal(id="remote_notice_bar", classes="ep-callout ep-callout--info"):
+                        yield Static("", id="remote_notice_text", markup=False)
+                        yield AppButton("Dismiss", tone="neutral", compact_inline=True, id="remote_notice_dismiss")
                     with PanelCard(panel_title="Live Status", id="status_panel"):
                         with Horizontal(id="status_header"):
                             yield StatusBadge("○ STANDBY", aligned=True, id="status_badge")
@@ -1607,6 +1651,7 @@ class GoogleAITUI(App[None]):
         self._show_group(event.button.id.removeprefix("tab_"))
 
     def _show_group(self, group: str) -> None:
+        self._active_tab = group
         titles = {"settings": "Settings", "ultra": "Ultra", "pro": "Pro"}
         for name, panel in (("settings", "settings_group"), ("ultra", "welcome_panel"), ("pro", "pro_group")):
             active = group == name
@@ -1617,6 +1662,7 @@ class GoogleAITUI(App[None]):
         self._sync_env_panel_visibility()
         if group == "ultra" and (self.show_advanced or self.start_sequence) and not self.advanced_visible:
             self.advanced_pressed()
+        self._sync_remote_notice_banner()
         self._sync_stop_button()
         self._sync_status_chrome()
         self.query_one("#results").scroll_home(animate=False)
@@ -2088,8 +2134,10 @@ class GoogleAITUI(App[None]):
     @work(thread=True, exclusive=True, group="toolkit-update")
     def _check_update(self) -> None:
         result = check_toolkit_update(self.repo, self.build)
+        feed = fetch_remote_notices(self.repo, self.build)
         try:
             self.call_from_thread(self._show_update, result)
+            self.call_from_thread(self._apply_remote_notices, feed)
         except RuntimeError:
             pass  # The dashboard closed while the check was running.
 
@@ -2097,6 +2145,55 @@ class GoogleAITUI(App[None]):
         self._set_update_text(result.message)
         if result.notice:
             self.notify(result.message, title="Toolkit update")
+
+    def _active_remote_notices(self, tab: str | None = None) -> list[RemoteNotice]:
+        current_tab = tab if tab is not None else self._active_tab
+        order = {"err": 0, "warn": 1, "info": 2}
+        visible = [
+            notice for notice in self._remote_feed.notices
+            if notice.notice_id not in self._dismissed_notices and notice.tab in {"all", current_tab}
+        ]
+        return sorted(visible, key=lambda item: order.get(item.severity, 3))
+
+    def _sync_remote_notice_banner(self) -> None:
+        if not self.is_mounted:
+            return
+        bar = self.query_one("#remote_notice_bar", Horizontal)
+        notices = self._active_remote_notices()
+        if not notices:
+            self._visible_remote_notice_id = None
+            bar.display = False
+            return
+        current = notices[0]
+        self._visible_remote_notice_id = current.notice_id
+        icon = {"err": "✖", "warn": "▲", "info": "ℹ"}.get(current.severity, "ℹ")
+        counter = f" ({len(notices)})" if len(notices) > 1 else ""
+        self.query_one("#remote_notice_text", Static).update(
+            f"{icon} [{current.title}]{counter} {current.message}"
+        )
+        self._set_tone(bar, current.severity)
+        bar.display = True
+
+    def _apply_remote_notices(self, feed: RemoteNoticesFeed) -> None:
+        self._remote_feed = feed
+        self._sync_remote_notice_banner()
+        for notice in self._active_remote_notices():
+            if notice.severity in {"warn", "err"} and notice.notice_id not in self._notified_remote_ids:
+                self._notified_remote_ids.add(notice.notice_id)
+                self.notify(notice.message, title=notice.title)
+                break
+
+    @on(Button.Pressed, "#remote_notice_dismiss")
+    def remote_notice_dismissed(self) -> None:
+        notice_id = self._visible_remote_notice_id
+        if not notice_id:
+            return
+        self._dismissed_notices.add(notice_id)
+        try:
+            dismiss_notice_id(self.repo, notice_id)
+        except OSError:
+            pass
+        self._sync_remote_notice_banner()
 
     def _invalidate_connection_polls(self) -> None:
         """A pre-operation poll must never overwrite a newer stage or diagnosis."""
@@ -2529,7 +2626,13 @@ class GoogleAITUI(App[None]):
         title, guidance = self._profile_failure(status)
         self._set_status(title)
         self._set_message(guidance)
-        self.push_screen(SetupNotice(title, guidance))
+        self.push_screen(self._notice_for_status(status, title, guidance))
+
+    @staticmethod
+    def _notice_for_status(issue_code: object, title: str, instruction: str) -> SetupNotice:
+        if issue_code == "device_missing":
+            return ConnectionNotice(title, instruction)
+        return SetupNotice(title, instruction)
 
     @staticmethod
     def _profile_failure(status) -> tuple[str, str]:
@@ -2783,11 +2886,12 @@ class GoogleAITUI(App[None]):
                 return
             self._start_pro_stack_scan(active_profile=(account, serial))
             return
-        title, guidance = self._profile_failure(status if isinstance(status, str) else "")
+        issue = status if isinstance(status, str) else ""
+        title, guidance = self._profile_failure(issue)
         self._set_pro_state("Failed")
         self._set_status(title)
         self._set_message(guidance)
-        self.push_screen(SetupNotice(title, guidance))
+        self.push_screen(self._notice_for_status(issue, title, guidance))
 
     _PRO_PRELAUNCH_ISSUES = frozenset({
         "adb_missing", "checkout_device_mismatch", "device_missing",
@@ -2899,8 +3003,8 @@ class GoogleAITUI(App[None]):
             self._set_status("Pro · Scan failed")
             self._set_message(escape(self._pro_stack_failure(output)))
             issue = cli_issue_outcome(output.splitlines(), 1)
-            if issue and issue.code == "billing_installer_mismatch":
-                self.push_screen(SetupNotice(issue.title, issue.instruction))
+            if issue and issue.code in ("billing_installer_mismatch", "device_missing"):
+                self.push_screen(self._notice_for_status(issue.code, issue.title, issue.instruction))
             return
         if not trials:
             self._set_pro_state("Completed")
@@ -2914,7 +3018,10 @@ class GoogleAITUI(App[None]):
             summary += " · Some products could not be fetched"
         self._set_status(summary)
         self._set_message("Review the offers. Continue requests an Android checkout; the result is not guaranteed.")
-        enriched_trials = enrich_pro_trials_with_history(trials, read_pro_history(self.repo, account))
+        expired_map = {**CATALOG.expired_skus, **self._remote_feed.expired_skus}
+        enriched_trials = enrich_pro_trials_with_history(
+            trials, read_pro_history(self.repo, account), expired_skus=expired_map,
+        )
 
         def finished(products: list[str] | None) -> None:
             self._pro_review_finished(products, serial, account, enriched_trials)
@@ -3118,7 +3225,7 @@ class GoogleAITUI(App[None]):
             title, guidance = self._profile_failure(profile_issue)
         self._set_status(title)
         self._set_message(guidance)
-        self.push_screen(SetupNotice(title, guidance))
+        self.push_screen(self._notice_for_status(profile_issue, title, guidance))
 
     @staticmethod
     def _ultra_failure(output: str, *, launching: bool = False) -> tuple[str, str, tuple[str, str] | None]:
@@ -3258,7 +3365,8 @@ class GoogleAITUI(App[None]):
             self._set_status(status)
             self._set_message(message)
             if notice is not None:
-                self.push_screen(SetupNotice(*notice))
+                issue = cli_issue_outcome(output.splitlines(), 1)
+                self.push_screen(self._notice_for_status(issue.code if issue else "", *notice))
             return
 
         sources = scan_data["sources"]
@@ -4147,7 +4255,7 @@ class GoogleAITUI(App[None]):
             if outcome.code == "app_missing":
                 self.push_screen(MissingAppNotice(outcome.title, outcome.instruction, self._checked_device or ""))
             else:
-                self.push_screen(SetupNotice(outcome.title, outcome.instruction))
+                self.push_screen(self._notice_for_status(outcome.code, outcome.title, outcome.instruction))
             return
         if outcome.code in ("checkout_requested", "plan_a_review"):
             self.notify("Review the actual subscription in Google Play.", severity="warning")

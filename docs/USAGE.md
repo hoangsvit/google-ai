@@ -20,7 +20,7 @@ While idle, the dashboard checks existing ADB connections roughly every five sec
 3. Check the account and offer information on the Android screen. A listed offer is **not** a guarantee of eligibility or a successful subscription.
 4. In **Ultra**, select **Upgrade existing Pro** to scan active Pro subscriptions and choose `20 TB` or `30 TB` along with the upgrade method in the review dialog. The retired one-shot bundle ([Ultra bundle notes](ultra-bundle-checkout.md)) and three-step Plan A UI have been removed from the **Ultra** tab; guided CLI flags (`--step` / `--sequence`) retain **Run this step** / **Start sequence** for compatibility. **Check Device & Offers** is optional. Each paid stage checks the device, active Play account and offer before checkout. Use **Choose account** to specify a different profile.
 
-In **Pro**, select **Run this step** beside **Scan and review Pro offers** to check zero-price first phases on the active Google Play account and open the offer review dialog (`All Offers (Default)`, `Exclude 15-Month Offer`, or `Custom Selection`); **Continue** can open one Google Play checkout and requires its own approval. See the [Pro guide](PRO-TRIALS.md).
+In **Pro**, select **Run this step** beside **Scan and review Pro offers** to check zero-price first phases on the active Google Play account and open the offer review dialog (`All Offers (Default)`, `Exclude 15-Month Offer`, or `Custom Selection`); **Continue** can open one Google Play checkout and requires its own approval. Expired SKUs marked in `assets/catalog/sku_catalog.json` (`expired_skus`) or pushed via `assets/catalog/notices.json` are dimmed with **`EXP`** and deselected by default; select **Custom Selection** to review them manually. See the [Pro guide](PRO-TRIALS.md).
 
 On Windows, Step 1 is optional for Plan A. Use it to view monthly plans for 30 GB, Gmail add-on and Ultra. After confirming a change in Google Play, use **Check subscription** to check the result.
 
@@ -87,7 +87,7 @@ The direct CLI is limited to setup and read-only diagnostics. Checkout is availa
 .\run-all.ps1 -Cli              # Legacy CLI, default Step 1
 ```
 
-Local technical logs are stored under `logs/`, while fresh offer and stage reports are under `ultra0-report/`. **Do not share raw logs or full reports** without removing account identifiers and sensitive billing/purchase tokens.
+Local technical logs are stored under `logs/`, while fresh offer and stage reports are under `ultra0-report/`. Maintainer announcements and remote expired-SKU overrides in `assets/catalog/notices.json` are fetched read-only on startup, cached at `logs/remote-notices.json`, and hidden after clicking **Dismiss** (`logs/dismissed-notices.json`). **Do not share raw logs or full reports** without removing account identifiers and sensitive billing/purchase tokens.
 
 The standalone `setup_env.py` and [`tools/windows/setup-environment.bat`](../tools/windows/setup-environment.bat) remain troubleshooting/repair tools, not mandatory steps before launching the dashboard.
 

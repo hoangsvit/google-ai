@@ -44,11 +44,18 @@ class SkuCatalog:
     ultra_product_markers: tuple[str, ...]
     pro_15_month_product: str
     reference_products: Mapping[str, str] = MappingProxyType({})
+    expired_skus: Mapping[str, str] = MappingProxyType({})
+    skip_scan_skus: frozenset[str] = frozenset()
 
     @property
     def new_pro_trial_products(self) -> tuple[str, ...]:
         """Return newly added $0-trial SKUs promoted onto the Pro scan/checkout list."""
         return tuple(p for p in self.pro_trial_products if p in self.reference_products)
+
+    @property
+    def active_pro_trial_products(self) -> tuple[str, ...]:
+        """Return $0-trial SKUs queried during scanning (excluding skip_scan entries)."""
+        return tuple(p for p in self.pro_trial_products if p not in self.skip_scan_skus)
 
 def _section(data: dict, key: str) -> dict:
     value = data.get(key)
@@ -98,6 +105,35 @@ def _reference_products(data: dict) -> Mapping[str, str]:
     })
 
 
+def _expired_skus(data: dict) -> tuple[Mapping[str, str], frozenset[str]]:
+    section = data.get("expired_skus")
+    if section is None:
+        return MappingProxyType({}), frozenset()
+    if not isinstance(section, dict):
+        raise CatalogError("'expired_skus' must be an object")
+    raw = section.get("skus")
+    if not isinstance(raw, dict) or len(raw) > MAX_SCAN_PRODUCTS + MAX_REFERENCE_PRODUCTS:
+        raise CatalogError(
+            f"expired_skus.skus: must be an object with at most {MAX_SCAN_PRODUCTS + MAX_REFERENCE_PRODUCTS} entries"
+        )
+    notes: dict[str, str] = {}
+    skipped: set[str] = set()
+    for raw_sku, spec in raw.items():
+        sku = _sku(raw_sku, "expired_skus.skus")
+        if isinstance(spec, str):
+            notes[sku] = _label(spec, f"expired_skus.skus.{sku}")
+        elif isinstance(spec, dict):
+            skip = spec.get("skip_scan", False)
+            if type(skip) is not bool:
+                raise CatalogError(f"expired_skus.skus.{sku}: skip_scan must be a boolean")
+            notes[sku] = _label(spec.get("note", "Expired"), f"expired_skus.skus.{sku}.note")
+            if skip:
+                skipped.add(sku)
+        else:
+            raise CatalogError(f"expired_skus.skus.{sku}: entry must be a string or object")
+    return MappingProxyType(notes), frozenset(skipped)
+
+
 def parse_catalog(data: object) -> SkuCatalog:
     """Validate decoded JSON and return an immutable catalog."""
     if not isinstance(data, dict):
@@ -114,6 +150,7 @@ def parse_catalog(data: object) -> SkuCatalog:
     legacy = _section(data, "legacy_queries")
     display = _section(data, "display")
     reference_products = _reference_products(data)
+    expired_skus, skip_scan_skus = _expired_skus(data)
 
     plan_a_skus = tuple(_sku(plan_a.get(key), f"plan_a.{key}") for key in ("base", "gmail_addon", "ultra"))
     if len(set(plan_a_skus)) != 3:
@@ -137,6 +174,8 @@ def parse_catalog(data: object) -> SkuCatalog:
     warning_product = _sku(display.get("pro_15_month_product"), "display.pro_15_month_product")
     if reference not in products or warning_product not in products:
         raise CatalogError("Pro reference and warning products must belong to pro_trials.products")
+    if not any(p not in skip_scan_skus for p in products):
+        raise CatalogError("expired_skus cannot mark every Pro trial SKU with skip_scan=true")
     return SkuCatalog(
         pro_trial_products=products,
         pro_reference_product=reference,
@@ -151,6 +190,8 @@ def parse_catalog(data: object) -> SkuCatalog:
         ultra_product_markers=tuple(markers),
         pro_15_month_product=warning_product,
         reference_products=reference_products,
+        expired_skus=expired_skus,
+        skip_scan_skus=skip_scan_skus,
     )
 
 

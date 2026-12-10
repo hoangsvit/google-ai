@@ -296,6 +296,67 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertRejected(lambda d: d["reference_catalog"].__setitem__(
             "products", {f"g1.extra{i}": f"Plan {i}" for i in range(sku_catalog.MAX_REFERENCE_PRODUCTS + 1)}))
 
+    def test_expired_skus_schema_validation_and_skip_scan(self):
+        from types import SimpleNamespace
+        import pro_trial_stack
+        import pro_trials
+
+        first, second = CATALOG.pro_trial_products[:2]
+        data = raw_catalog()
+        data["expired_skus"] = {
+            "description": "Test expired map",
+            "skus": {
+                first: "Promo ended",
+                second: {"note": "Dead on Play", "skip_scan": True},
+            },
+        }
+        parsed = parse_catalog(data)
+        self.assertEqual(dict(parsed.expired_skus), {first: "Promo ended", second: "Dead on Play"})
+        self.assertEqual(parsed.skip_scan_skus, frozenset({second}))
+        self.assertIn(first, parsed.active_pro_trial_products)
+        self.assertNotIn(second, parsed.active_pro_trial_products)
+
+        with patch.object(pro_trials, "CATALOG", parsed), \
+             patch.object(pro_trials, "check_skus", return_value={"status": "no_offers"}) as check:
+            result = pro_trials.scan_pro_trials("emulator-5554")
+        scanned = [sku for call_args in check.call_args_list for sku in call_args.args[1]]
+        self.assertNotIn(second, scanned)
+        self.assertIn(first, scanned)
+        self.assertEqual(result["products_checked"], len(parsed.active_pro_trial_products))
+
+        seen_products = []
+
+        class FakeBridge:
+            query_incomplete = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def query(self, products):
+                seen_products.extend(products)
+                return []
+
+        with patch.object(pro_trial_stack, "CATALOG", parsed):
+            self.assertEqual(
+                pro_trial_stack.run("emulator-5554", "tester@example.com", bridge_factory=lambda *_: FakeBridge()),
+                0,
+            )
+        self.assertNotIn(second, seen_products)
+        self.assertIn(first, seen_products)
+
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", "bad"))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": "bad"}))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": {"bad.sku": "Expired"}}))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": {first: {"note": "bad@example.com"}}}))
+        self.assertRejected(lambda d: d.__setitem__("expired_skus", {"skus": {first: {"skip_scan": "yes"}}}))
+        self.assertRejected(lambda d: d.__setitem__(
+            "expired_skus",
+            {"skus": {sku: {"note": "Dead", "skip_scan": True} for sku in d["pro_trials"]["products"]}},
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

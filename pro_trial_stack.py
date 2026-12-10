@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from sku_check_core import SKU_RE  # noqa: E402
+from sku_catalog import CATALOG  # noqa: E402
 from pro_trials import PRO_PRODUCTS  # noqa: E402
 
 SCAN_MARKER = "EPLUS_PRO_STACK:"
@@ -267,7 +268,7 @@ def run(serial: str, account: str, *, launch: bool = False,
         approved_set = set(approved_products)
         requested = [p for p in PRO_PRODUCTS if p in approved_set]
     else:
-        requested = list(PRO_PRODUCTS)
+        requested = [p for p in PRO_PRODUCTS if p not in CATALOG.skip_scan_skus]
 
     if prepare is not None:
         prepare(serial)

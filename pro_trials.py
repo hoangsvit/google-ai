@@ -28,9 +28,14 @@ PERIOD_PARTS = re.compile(r"(\d+)([YMWD])")
 NOMINAL_DAYS = {"Y": 365, "M": 30, "W": 7, "D": 1}
 
 
+def _scan_pro_products() -> tuple[str, ...]:
+    return tuple(p for p in PRO_PRODUCTS if p not in CATALOG.skip_scan_skus)
+
+
 def product_batches():
-    for start in range(0, len(PRO_PRODUCTS), MAX_SKUS):
-        yield list(PRO_PRODUCTS[start:start + MAX_SKUS])
+    products = _scan_pro_products()
+    for start in range(0, len(products), MAX_SKUS):
+        yield list(products[start:start + MAX_SKUS])
 
 
 def introductory_period_order(offer: dict) -> int | float:
@@ -62,8 +67,8 @@ def render_pro_trials(result: dict | None) -> str:
     clean = {"status": status, "items": trials, "truncated": truncated or len(trials) > MAX_OFFERS}
     lines = ["GOOGLE AI PRO - READ-ONLY TRIAL METADATA",
              f"Observed zero-price first phases: {len(trials)}"]
-    if result.get("products_checked") == len(PRO_PRODUCTS):
-        lines.append(f"Pro product IDs checked: {len(PRO_PRODUCTS)}")
+    if result.get("products_checked") in {len(PRO_PRODUCTS), len(_scan_pro_products())}:
+        lines.append(f"Pro product IDs checked: {result['products_checked']}")
     if status == "observed" and not trials:
         lines.append("No validated zero-price introductory phases in this observation.")
     if trials:
@@ -126,7 +131,7 @@ def scan_pro_trials(serial: str) -> dict:
         "observed", "unusable_metadata", "no_offers", "not_returned",
     ) if status in statuses)
     return {"status": status, "items": items, "truncated": truncated,
-            "products_checked": len(PRO_PRODUCTS)}
+            "products_checked": sum(len(batch) for batch in product_batches())}
 
 
 def main(argv=None) -> int:

@@ -36,6 +36,10 @@
     ],
     "reference_product": "g1.2tb.ai.subs_variant"
   },
+  "expired_skus": {
+    "description": "Retired or expired Pro trial SKUs shown dimmed as EXP in Pro review and deselected by default. Set skip_scan to true to stop querying a dead SKU.",
+    "skus": {}
+  },
   "plan_a": {
     "description": "Plan A monthly bundle used by multiline_ultra.py.",
     "base": "g1.30gb",

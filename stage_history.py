@@ -144,3 +144,49 @@ def clear_pro_history(repo: Path, account: str) -> None:
         pro_history_path(repo, account).unlink()
     except FileNotFoundError:
         pass
+
+
+def dismissed_notices_path(repo: Path) -> Path:
+    return repo / "logs" / "dismissed-notices.json"
+
+
+def read_dismissed_notices(repo: Path) -> frozenset[str]:
+    try:
+        data = json.loads(dismissed_notices_path(repo).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return frozenset()
+    if not isinstance(data, list):
+        return frozenset()
+    return frozenset(item for item in data if isinstance(item, str) and 1 <= len(item) <= 48)
+
+
+def dismiss_notice_id(repo: Path, notice_id: str) -> None:
+    if not isinstance(notice_id, str) or not 1 <= len(notice_id) <= 48:
+        return
+    try:
+        raw = json.loads(dismissed_notices_path(repo).read_text(encoding="utf-8"))
+        entries = [item for item in raw if isinstance(item, str) and 1 <= len(item) <= 48] if isinstance(raw, list) else []
+    except (OSError, ValueError):
+        entries = []
+    if notice_id not in entries:
+        entries.append(notice_id)
+    if len(entries) > _MAX_PRO_HISTORY:
+        entries = entries[-_MAX_PRO_HISTORY:]
+    _atomic_write_json(dismissed_notices_path(repo), entries)
+
+
+def remote_notices_cache_path(repo: Path) -> Path:
+    return repo / "logs" / "remote-notices.json"
+
+
+def read_remote_notices_cache(repo: Path) -> dict | None:
+    try:
+        data = json.loads(remote_notices_cache_path(repo).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def write_remote_notices_cache(repo: Path, payload: dict) -> None:
+    if isinstance(payload, dict):
+        _atomic_write_json(remote_notices_cache_path(repo), payload)

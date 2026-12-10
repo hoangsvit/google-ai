@@ -712,6 +712,48 @@ class ParsingTests(unittest.TestCase):
                 recorded = read_pro_history(repo, ACCOUNT)
                 self.assertIn("g1.play.helium:eft-12mo", recorded)
 
+    def test_expired_skus_dim_rows_skip_presets_and_warn_on_custom_select(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            raw_trials = [
+                {"product": "g1.play.2tb.ai", "label": "3 months", "offer": "o1"},
+                {"product": "g1.2tb.ai.6months_eft", "label": "6 months", "offer": "o2"},
+            ]
+            enriched = enrich_pro_trials_with_history(
+                raw_trials, {}, expired_skus={"g1.play.2tb.ai": "Promo cutoff"},
+            )
+            self.assertTrue(enriched[0].get("expired"))
+            self.assertFalse(enriched[1].get("expired"))
+            self.assertEqual([1], pro_default_selection_indices(enriched))
+            self.assertEqual(["g1.2tb.ai.6months_eft"], [r["product"] for r in filter_pro_offer_review(enriched, "all")])
+            self.assertEqual(2, len(filter_pro_offer_review(enriched, "custom", [0, 1])))
+
+            review = ProOfferReview(enriched, repo=repo, account=ACCOUNT)
+            exp_choice = review._choice_label(enriched[0]).plain
+            self.assertTrue(exp_choice.startswith(" EXP  "))
+            self.assertIn("Expired (Promo cutoff)", exp_choice)
+            self.assertIn("Expired", review._offer_table([enriched[0]]).plain)
+
+            widgets = {
+                "#pro_review_mode": SimpleNamespace(value="all"),
+                "#pro_review_custom": SimpleNamespace(display=True, selected=[0, 1]),
+                "#pro_review_bulk": SimpleNamespace(display=False),
+                "#pro_review_select_all": SimpleNamespace(disabled=False),
+                "#pro_review_clear": SimpleNamespace(disabled=False),
+                "#pro_review_reset_history": SimpleNamespace(display=False, disabled=True),
+                "#pro_review_continue": SimpleNamespace(disabled=False),
+                "#pro_review_count": SimpleNamespace(value=None, update=lambda v: widgets["#pro_review_count"].__setattr__("value", v)),
+                "#pro_review_rows": SimpleNamespace(value=None, update=lambda v: widgets["#pro_review_rows"].__setattr__("value", v)),
+                "#pro_review_warning": SimpleNamespace(value=None, update=lambda v: widgets["#pro_review_warning"].__setattr__("value", v)),
+            }
+            with patch.object(review, "query_one", side_effect=lambda selector, *_args: widgets[selector]):
+                review._refresh_review()
+                self.assertIn("1 expired skipped", str(widgets["#pro_review_count"].value))
+                self.assertIn("Expired SKU(s) skipped by default", str(widgets["#pro_review_warning"].value))
+                widgets["#pro_review_mode"].value = "custom"
+                review._refresh_review()
+                self.assertIn("Includes expired-marked SKU(s)", str(widgets["#pro_review_warning"].value))
+
 
 SCAN_OK = SimpleNamespace(returncode=0, stdout="EPLUS_PRO_STACK:" + json.dumps([
     {"product": "g1.play.2tb.ai", "offer": "o", "months": 3.0, "label": "3 months"},
