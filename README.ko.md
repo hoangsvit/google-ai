@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 한국어
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 975369ad38143753a1740ca4f8d7dc521b20fc93 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -162,7 +162,7 @@ Windows에서 **Check Device & Offers**를 실행하면 ADB를 찾고, 필요한
 > [!WARNING]
 > **Antigravity 호환성 경고:** 15개월 Pro 체험판(`g1.2tb.ai.15months_eft`)에서 고급 Antigravity 모델 접근이 제한될 수 있다는 커뮤니티 보고가 있습니다. Google은 이 SKU의 특정 제한을 확인하지 않았습니다. 다른 체험판도 호환성이 보장되지 않으므로 Google 공식 서비스에서 혜택을 확인하세요.
 
-**Ultra**(기본 원샷 흐름)에서 `Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`를 선택하고 **Run this step**을 누르면 활성 Google Play 계정을 확인한 뒤 17개의 Pro 체험 후보와 선택한 Ultra SKU(15개월·18개월 제외)를 조회합니다. 첫 단계 `$0` 체험은 기간이 짧은 순으로 정렬되고 유료 월간 Ultra가 마지막에 추가되어 검토 대화상자에 표시되며, **Continue**를 누르면 단일 Google Play 결제 화면이 열립니다(버튼은 **Opening...** 표시). **Pro**에서는 **Scan and review Pro offers** 옆의 **Run this step**을 선택해 검색한 뒤 **All Offers**(기본값), **Exclude 15-Month Offer**, 또는 **Custom Selection**을 선택하세요. 필터는 검토할 항목을 변경합니다. 선택 동작은 오프라인 테스트에서 검증되었으며 실제 Android 결제는 검증되지 않았습니다. 표시된 혜택이 자격을 보장하지 않습니다. **Continue**에서 공식 서비스의 자격에 맞는 혜택을 확인하고 구독하세요.
+**Ultra**(기본 원샷 흐름)에서 `Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`를 선택하고 **Run this step**을 누르면 활성 Google Play 계정을 확인한 뒤 17개의 Pro 체험 후보와 선택한 Ultra SKU(15개월·18개월 제외)를 조회합니다. 첫 단계 `$0` 체험은 기간이 짧은 순으로 정렬되고 유료 월간 Ultra가 마지막에 추가되어 검토 대화상자에 표시되며, **Continue**를 누르면 단일 Google Play 결제 화면이 열립니다(버튼은 **Opening...** 표시). **Pro**에서는 **Scan and review Pro offers** 옆의 **Run this step**을 선택해 검색한 뒤 **All Offers**(기본값), **Exclude 15-Month Offer**, 또는 **Custom Selection**을 선택하세요. 필터는 검토할 항목을 변경합니다. 선택 동작은 오프라인 테스트에서 검증되었으며 실제 Android 결제는 검증되지 않았습니다. 표시된 혜택이 자격을 보장하지 않습니다. **Continue**에서 공식 서비스의 자격에 맞는 혜택을 확인하고 구독하세요. 혜택 한 건만 결제 화면에서 확인하려면 **Single Offer**를 선택하고 목록에서 원하는 항목을 고른 뒤 **Continue**를 누르세요.
 
 상태는 **Ready**에서 **Scanning**, **Review**로 바뀝니다. Continue는 Android에서 결제 화면 열기를 요청하지만 성공을 보장하지 않습니다. 검색 또는 결제 시작 실패 시 **Failed**, 성공했지만 혜택이 없으면 **Completed**가 표시됩니다. Cancel 또는 Esc를 누르면 취소하고 **Ready**로 돌아가며 결제는 시작되지 않습니다. 선택 항목이 없으면 Continue가 비활성화됩니다. Completed는 검색에 성공했지만 혜택이 없거나 결제 화면이 열렸다고 보고된 경우를 뜻합니다. 어느 경우도 구독 활성화를 확인하지 않습니다. 결과가 불명확하면 재시도 전에 Google Play를 확인하세요.
 

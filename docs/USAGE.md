@@ -22,7 +22,7 @@ While idle, the dashboard checks existing ADB connections roughly every five sec
 
 In **Legacy steps  +**, **Run this step** runs the selected step. When the dashboard starts in guided mode, the same button reads **Start sequence**. Each subsequent paid step requires separate approval.
 
-In **Pro**, select **Run this step** beside **Scan and review Pro offers** to check zero-price first phases on the active Google Play account and open the offer review dialog (`All Offers (Default)`, `Exclude 15-Month Offer`, or `Custom Selection`); **Continue** can open one Google Play checkout and requires its own approval. See the [Pro guide](PRO-TRIALS.md).
+In **Pro**, select **Run this step** beside **Scan and review Pro offers** to check zero-price first phases on the active Google Play account and open the offer review dialog (`All Offers (Default)`, `Single Offer`, `Exclude 15-Month Offer`, or `Custom Selection`); **Continue** can open one Google Play checkout and requires its own approval. In **Single Offer**, choose one row before selecting **Continue**. See the [Pro guide](PRO-TRIALS.md).
 
 On Windows, Step 1 is optional for Plan A. Use it to view monthly plans for 30 GB, Gmail add-on and Ultra. After confirming a change in Google Play, use **Check subscription** to check the result.
 
