@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 日本語
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 975369ad38143753a1740ca4f8d7dc521b20fc93 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -162,7 +162,7 @@ Windows で **Check Device & Offers** を実行すると ADB を探し、必要�
 > [!WARNING]
 > **Antigravity の互換性に関する警告：** 15 か月の Pro トライアル（`g1.2tb.ai.15months_eft`）では Antigravity の高度なモデルへのアクセスが制限される可能性があるとコミュニティで報告されています。Google はこの SKU 固有の制限を確認していません。他のトライアルでも互換性は保証されないため、Google の公式サービスで特典を確認してください。
 
-**Ultra**（既定のワンショット構成）では `Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB` を選んで **Run this step** を押すと、現在の Google Play アカウントを確認し、17 件の Pro トライアル候補と選択中の Ultra SKU（15 か月・18 か月を除く）を照会します。初回 `$0` トライアルを期間の短い順に並べて有料の月額 Ultra を最後に追加した一覧を確認画面に表示し、**Continue** で Google Play の決済画面を開きます（ボタン表示は **Opening...**）。**Pro** で **Scan and review Pro offers** の横にある **Run this step** を選択して検索し、**All Offers**（既定）、**Exclude 15-Month Offer**、または **Custom Selection** を選びます。フィルターは確認対象を変更します。選択の動作はオフラインテストで検証されていますが、実際の Android 端末での決済は未検証です。表示されたオファーは利用資格を保証しません。**Continue** から公式サービスで利用可能なオファーを確認し、契約してください。
+**Ultra**（既定のワンショット構成）では `Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB` を選んで **Run this step** を押すと、現在の Google Play アカウントを確認し、17 件の Pro トライアル候補と選択中の Ultra SKU（15 か月・18 か月を除く）を照会します。初回 `$0` トライアルを期間の短い順に並べて有料の月額 Ultra を最後に追加した一覧を確認画面に表示し、**Continue** で Google Play の決済画面を開きます（ボタン表示は **Opening...**）。**Pro** で **Scan and review Pro offers** の横にある **Run this step** を選択して検索し、**All Offers**（既定）、**Exclude 15-Month Offer**、または **Custom Selection** を選びます。フィルターは確認対象を変更します。選択の動作はオフラインテストで検証されていますが、実際の Android 端末での決済は未検証です。表示されたオファーは利用資格を保証しません。**Continue** から公式サービスで利用可能なオファーを確認し、契約してください。 1 件のオファーだけで決済画面を開くには、**Single Offer** を選び、一覧から 1 件を選択して **Continue** を押します。
 
 状態は **Ready** から **Scanning**、**Review** へ移行します。Continue は Android 上で決済画面の起動を要求しますが、成功は保証されません。検索または決済起動の失敗は **Failed**、Pro 検索が成功してもオファーがない場合は **Completed** になります。Cancel または Esc でキャンセルして **Ready** に戻り、決済は開始しません。選択が空の場合は Continue を無効にします。Completed は Pro 検索成功でオファーがなかった場合、または決済画面が開いたと報告された場合を示します。どちらも契約の有効化を意味しません。結果が不明な場合は再試行前に Google Play を確認してください。
 

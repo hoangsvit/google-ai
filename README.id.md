@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Bahasa Indonesia
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 975369ad38143753a1740ca4f8d7dc521b20fc93 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Bahasa Indonesia** · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -139,7 +139,7 @@ Di **Legacy steps  +**, tombol **Run this step** menjalankan langkah yang dipili
 > [!WARNING]
 > Laporan komunitas mengaitkan penawaran Pro 15 bulan (`g1.2tb.ai.15months_eft`) dengan pembatasan model Antigravity lanjutan. Google belum mengonfirmasi pembatasan per SKU. Penawaran lain pun tidak menjamin Antigravity; verifikasi manfaat melalui layanan resmi.
 
-Di **Ultra** (alur satu kali bawaan), pilih `Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB` lalu klik **Run this step** untuk memverifikasi akun Google Play aktif dan menanyakan 17 kandidat uji coba Pro ditambah SKU Ultra terpilih (mengecualikan uji coba 15 dan 18 bulan). Uji coba fase pertama `$0` diurutkan dari durasi terpendek dengan penawaran Ultra bulanan berbayar di akhir sebelum dialog tinjauan; setelah **Continue**, tombol berubah menjadi **Opening...** saat membuka satu checkout Google Play. Pada Pro, pilih **Run this step** di samping **Scan and review Pro offers** untuk memindai. Pilih **All Offers** (bawaan), **Exclude 15-Month Offer**, atau **Custom Selection**. Filter hanya mengubah pilihan untuk ditinjau. Pemilihan diuji secara offline, bukan pembayaran Android nyata. Penawaran yang ditampilkan bukan bukti kelayakan. Continue meminta pembayaran untuk penawaran yang sesuai.
+Di **Ultra** (alur satu kali bawaan), pilih `Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB` lalu klik **Run this step** untuk memverifikasi akun Google Play aktif dan menanyakan 17 kandidat uji coba Pro ditambah SKU Ultra terpilih (mengecualikan uji coba 15 dan 18 bulan). Uji coba fase pertama `$0` diurutkan dari durasi terpendek dengan penawaran Ultra bulanan berbayar di akhir sebelum dialog tinjauan; setelah **Continue**, tombol berubah menjadi **Opening...** saat membuka satu checkout Google Play. Pada Pro, pilih **Run this step** di samping **Scan and review Pro offers** untuk memindai. Pilih **All Offers** (bawaan), **Exclude 15-Month Offer**, atau **Custom Selection**. Filter hanya mengubah pilihan untuk ditinjau. Pemilihan diuji secara offline, bukan pembayaran Android nyata. Penawaran yang ditampilkan bukan bukti kelayakan. Continue meminta pembayaran untuk penawaran yang sesuai. Untuk membuka halaman pembayaran bagi satu penawaran, pilih **Single Offer**, pilih satu penawaran dari daftar, lalu klik **Continue**.
 
 Status Ready → Scanning → Review. Continue meminta pembukaan pembayaran; pembukaan mungkin gagal. Failed berarti pemindaian/pembukaan gagal. Pemindaian Pro sukses tanpa hasil menampilkan Completed. Cancel atau Esc kembali ke Ready tanpa pembayaran. Jika tidak ada baris terpilih, Continue tidak aktif. Completed tidak membuktikan aktivasi; bila hasil tidak diketahui, periksa Google Play sebelum mencoba lagi.
 

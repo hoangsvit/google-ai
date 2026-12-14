@@ -496,15 +496,24 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
                     button = app.screen.query_one("#pro_review_continue", Button)
                     self.assertTrue(button.disabled)
                     self.assertEqual(1, run.call_count)
-                    choices.select(0)
+                    mode.value = "single"
+                    await pilot.pause()
+                    single = app.screen.query_one("#pro_review_single", Select)
+                    self.assertTrue(single.display)
+                    self.assertTrue(button.disabled)
+                    single.value = 1
                     await pilot.pause()
                     self.assertFalse(button.disabled)
+                    single.value = 0
+                    await pilot.pause()
+                    self.assertFalse(button.disabled)
+                    self.assertEqual(1, run.call_count)
                     await press(app, pilot, "#pro_review_continue")
                     await settle(app, pilot, lambda: run.call_count == 2 and not approval_open(app))
                     launch_cmd = run.call_args_list[1].args[0]
                     self.assertIn("--launch", launch_cmd)
                     self.assertIn("--approved", launch_cmd)
-                    self.assertIn("g1.play.2tb.ai", launch_cmd[launch_cmd.index("--approved") + 1])
+                    self.assertEqual("g1.play.2tb.ai", launch_cmd[launch_cmd.index("--approved") + 1])
                     self.assertFalse(app.busy)
                     self.assertFalse(app.query_one("#stack_pro_step", Button).disabled)
                     self.assertIn("Completed", str(app.query_one("#stage_pro", Static).render()))
@@ -601,7 +610,7 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_duplicate_plan_labels_keep_sku_identity_across_filters(self):
         from sku_catalog import CATALOG
-        from textual.widgets import Select, SelectionList
+        from textual.widgets import Select
         first, second = CATALOG.pro_trial_products[:2]
         rows = [
             {"product": first, "label": "12 months", "offer": "fixture-a"},
@@ -619,9 +628,10 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
                         table = str(screen.query_one("#pro_review_rows", Static).render())
                         self.assertIn(first, table)
                         self.assertIn(second, table)
-                        screen.query_one("#pro_review_mode", Select).value = "custom"
+                        screen.query_one("#pro_review_mode", Select).value = "single"
                         await pilot.pause()
-                        screen.query_one("#pro_review_custom", SelectionList).deselect(0)
+                        await pilot.click("#pro_review_single")
+                        await pilot.press("end", "enter")
                         await pilot.pause()
                         table = str(screen.query_one("#pro_review_rows", Static).render())
                         self.assertNotIn(first, table)

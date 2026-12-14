@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 简体中文
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 975369ad38143753a1740ca4f8d7dc521b20fc93 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -162,7 +162,7 @@ sh run-linux.sh
 > [!WARNING]
 > **Antigravity 兼容性警告：** 社区报告称，15 个月 Pro 试用（`g1.2tb.ai.15months_eft`）可能限制高级 Antigravity 模型的访问。Google 尚未确认此 SKU 存在特定限制。其他试用也不保证兼容，请通过 Google 官方服务核实权益。
 
-在 **Ultra**（默认一次性组合流程）中选择 `Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`，点击 **Run this step** 会校验当前激活的 Google Play 账号并查询 17 个 Pro 试用候选及所选 Ultra SKU（排除 15 个月和 18 个月试用）。首期 `$0` 试用按时长由短到长排序，末尾附上按月付费的 Ultra 方案，确认后再打开一次 Google Play 结账（按钮显示 **Opening...**）。在 **Pro** 中点击 **Scan and review Pro offers** 旁的 **Run this step** 扫描优惠，然后选择 **All Offers**（默认）、**Exclude 15-Month Offer** 或 **Custom Selection**。筛选会改变查看选择。选择行为已通过离线测试，尚未在真实 Android 设备上验证结账。显示优惠不代表符合资格。通过 **Continue** 在官方服务中查看并订阅符合资格的优惠。
+在 **Ultra**（默认一次性组合流程）中选择 `Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`，点击 **Run this step** 会校验当前激活的 Google Play 账号并查询 17 个 Pro 试用候选及所选 Ultra SKU（排除 15 个月和 18 个月试用）。首期 `$0` 试用按时长由短到长排序，末尾附上按月付费的 Ultra 方案，确认后再打开一次 Google Play 结账（按钮显示 **Opening...**）。在 **Pro** 中点击 **Scan and review Pro offers** 旁的 **Run this step** 扫描优惠，然后选择 **All Offers**（默认）、**Exclude 15-Month Offer** 或 **Custom Selection**。筛选会改变查看选择。选择行为已通过离线测试，尚未在真实 Android 设备上验证结账。显示优惠不代表符合资格。通过 **Continue** 在官方服务中查看并订阅符合资格的优惠。 如需仅为一项优惠打开结账页面，请选择 **Single Offer**，从列表中选中一项，再点击 **Continue**。
 
 状态从 **Ready** 变为 **Scanning**，然后是 **Review**。Continue 会请求在 Android 上打开结账页面，但不保证成功。扫描或打开结账失败显示 **Failed**；Pro 扫描成功但无优惠时显示 **Completed**。按 Cancel 或 Esc 取消并返回 **Ready**，不会开始结账。未选择任何优惠时 Continue 不可用。Completed 表示 Pro 扫描成功但无优惠，或系统报告已打开结账页面。两者均不表示订阅已激活。结果未知时，请先检查 Google Play 再重试。
 

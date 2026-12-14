@@ -228,6 +228,7 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         ])
         # Filtering returns the original rows, so labels remain stable across modes.
         self._plan_labels = dict(zip(map(id, trials), labels))
+        self._offer_numbers = {id(item): number for number, item in enumerate(trials, 1)}
 
     def _choice_label(self, item: dict) -> str:
         suffix = " · Active in Play" if item.get("active") else ""
@@ -247,7 +248,7 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         table.add_column("Period", style="#e6f1fa", no_wrap=True)
         table.add_column("Plan", style="#ffffff", overflow="fold")
         table.add_column("Note", no_wrap=True)
-        for idx, item in enumerate(rows, 1):
+        for item in rows:
             if item.get("active"):
                 note = Text("Active", style="bold #ffd479")
             elif item["product"] == PRO_15_MONTH_PRODUCT:
@@ -255,7 +256,7 @@ class ProOfferReview(ModalScreen[list[str] | None]):
             else:
                 note = Text("$0 trial", style="#7ef0b8")
             cells: list[object] = [
-                str(idx),
+                str(self._offer_numbers[id(item)]),
                 str(item.get("label") or "unknown"),
                 self._plan_labels[id(item)],
             ]
@@ -273,9 +274,15 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         with Vertical(id="pro_review_card"):
             yield Static("Offer Selection", classes="section")
             yield Select([("All Offers (Default)", "all"),
+                          ("Single Offer", "single"),
                           ("Exclude 15-Month Offer", "exclude15"),
                           ("Custom Selection", "custom")],
                          value="all", allow_blank=False, id="pro_review_mode")
+            yield Select(
+                [(f"{i + 1}. {self._choice_label(item)}", i)
+                 for i, item in enumerate(self.trials) if not item.get("active")],
+                prompt="Choose one offer", id="pro_review_single",
+            )
             yield Static("", id="pro_review_warning")
             yield Static("", id="pro_review_count", markup=False)
             with VerticalScroll(id="pro_review_scroll"):
@@ -299,6 +306,7 @@ class ProOfferReview(ModalScreen[list[str] | None]):
             self._refresh_review()
 
     @on(Select.Changed, "#pro_review_mode")
+    @on(Select.Changed, "#pro_review_single")
     def review_mode_changed(self) -> None:
         self._refresh_review()
 
@@ -316,13 +324,26 @@ class ProOfferReview(ModalScreen[list[str] | None]):
         self.query_one("#pro_review_custom", SelectionList).deselect_all()
         self._refresh_review()
 
+    def _review_rows(self) -> list[dict]:
+        mode = self.query_one("#pro_review_mode", Select).value
+        if mode == "single":
+            index = self.query_one("#pro_review_single", Select).value
+            if isinstance(index, int) and 0 <= index < len(self.trials):
+                offer = self.trials[index]
+                if not offer.get("active"):
+                    return [offer]
+            return []
+        choices = self.query_one("#pro_review_custom", SelectionList)
+        return filter_pro_offer_review(self.trials, mode, choices.selected)
+
     def _refresh_review(self) -> None:
         mode = self.query_one("#pro_review_mode", Select).value
         choices = self.query_one("#pro_review_custom", SelectionList)
         is_custom = mode == "custom"
         choices.display = is_custom
+        self.query_one("#pro_review_single", Select).display = mode == "single"
         self.query_one("#pro_review_bulk").display = is_custom
-        rows = filter_pro_offer_review(self.trials, mode, choices.selected)
+        rows = self._review_rows()
         active_skipped = sum(1 for item in self.trials if item.get("active"))
         if is_custom:
             count_text = f"{len(rows)} observed offer(s) shown. ({len(rows)} of {len(self.trials)} selected)"
@@ -345,11 +366,9 @@ class ProOfferReview(ModalScreen[list[str] | None]):
     def continue_review(self) -> None:
         if self.query_one("#pro_review_continue", Button).disabled:
             return
-        mode = self.query_one("#pro_review_mode", Select).value
-        choices = self.query_one("#pro_review_custom", SelectionList)
-        rows = filter_pro_offer_review(self.trials, mode, choices.selected)
-        products = [item["product"] for item in rows]
-        self.dismiss(products if products else None)
+        products = [item["product"] for item in self._review_rows()]
+        if products:
+            self.dismiss(products)
 
     @on(Button.Pressed, "#pro_review_cancel")
     def cancel_pressed(self) -> None:

@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Filipino
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 975369ad38143753a1740ca4f8d7dc521b20fc93 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · **Filipino** · [Русский](README.ru.md)
 
@@ -139,7 +139,7 @@ Sa **Legacy steps  +**, pinapatakbo ng **Run this step** ang napiling hakbang. K
 > [!WARNING]
 > May mga ulat sa komunidad na maaaring limitado ang advanced Antigravity models sa 15-buwang Pro trial (`g1.2tb.ai.15months_eft`). Hindi pa kinukumpirma ng Google ang restriction para sa SKU na iyon. Hindi rin garantisado ang Antigravity sa ibang trial; beripikahin ang benepisyo sa opisyal na serbisyo.
 
-Sa **Ultra** (default one-shot flow), piliin ang `Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB` at pindutin ang **Run this step** para suriin ang aktibong Google Play account at i-query ang 17 Pro trial candidates kasama ang napiling Ultra SKU (hindi kasama ang 15- at 18-buwang trial). Naka-sort mula pinakamaikli ang `$0` first-phase trials at nasa huli ang bayad na buwanang Ultra bago ipakita ang review dialog; matapos ang **Continue**, nagiging **Opening...** ang button habang nagbubukas ng iisang Google Play checkout. Sa Pro, pindutin ang **Run this step** katabi ng **Scan and review Pro offers** para mag-scan. Piliin ang All Offers (default), Exclude 15-Month Offer, o Custom Selection. Binabago ng filter ang pagpipilian para sa review. Offline lamang ang tests ng pagpili, hindi totoong Android checkout. Hindi patunay ng eligibility ang listahan. Continue ang humihiling ng checkout para sa eligible na alok.
+Sa **Ultra** (default one-shot flow), piliin ang `Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB` at pindutin ang **Run this step** para suriin ang aktibong Google Play account at i-query ang 17 Pro trial candidates kasama ang napiling Ultra SKU (hindi kasama ang 15- at 18-buwang trial). Naka-sort mula pinakamaikli ang `$0` first-phase trials at nasa huli ang bayad na buwanang Ultra bago ipakita ang review dialog; matapos ang **Continue**, nagiging **Opening...** ang button habang nagbubukas ng iisang Google Play checkout. Sa Pro, pindutin ang **Run this step** katabi ng **Scan and review Pro offers** para mag-scan. Piliin ang All Offers (default), Exclude 15-Month Offer, o Custom Selection. Binabago ng filter ang pagpipilian para sa review. Offline lamang ang tests ng pagpili, hindi totoong Android checkout. Hindi patunay ng eligibility ang listahan. Continue ang humihiling ng checkout para sa eligible na alok. Para buksan ang checkout para sa iisang alok, piliin ang **Single Offer**, pumili ng isang alok sa listahan, at pindutin ang **Continue**.
 
 Ready → Scanning → Review ang status. Maaaring mabigo ang pagbubukas ng checkout. Failed kung bigo ang scan/checkout; Completed kung matagumpay ang Pro scan ngunit walang alok. Cancel o Esc ay babalik sa Ready nang walang checkout. Disabled ang Continue kung walang napili. Hindi patunay ng activation ang Completed; kung hindi malinaw ang resulta, tingnan ang Google Play bago ulitin.
 
