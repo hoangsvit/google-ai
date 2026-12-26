@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Bahasa Indonesia
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Bahasa Indonesia** · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -134,7 +134,7 @@ Android 16 dan lebih baru diblokir sebelum persiapan karena Frida 16.5.9 belum m
 
 Dasbor memiliki tiga tab: **Settings**, **Ultra**, dan **Pro**. Secara bawaan, **Ultra** menyediakan pemindaian dan checkout paket satu kali lewat dropdown (`Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB`) dan **Run this step**, sementara **Legacy steps  +** membuka alur tiga langkah Plan A yang terlindungi ([panduan paket Ultra satu kali](docs/ultra-bundle-checkout.md)).
 
-Di tab **Pro**, pilih **Run this step** untuk membandingkan harga tanpa membuka halaman pembayaran. Estimasi ini mengasumsikan masa uji coba Pro selama 18 bulan dan dua layanan tambahan bulanan. Fitur ini tidak memastikan bahwa paket Home adalah Advanced, Anda memenuhi syarat, atau penawaran dapat digabungkan. Periksa ketiga produk. **Continue** memeriksa ulang penawaran dan meminta satu halaman pembayaran Google Play. Kedua layanan tambahan dapat ditagih hari ini. Periksa akun, total dan tanggal perpanjangan sebelum menekan **Subscribe**.
+Di tab **Pro**, pilih **Run this step** untuk membandingkan harga tanpa membuka halaman pembayaran. Periksa uji coba Pro 18 bulan dan YouTube Premium Individual. Jika Google Play tidak menampilkan Home, Anda dapat menyetujui **Pro + YouTube** saja. Jika tersedia, Home disertakan dalam rincian. Paket Advanced dan kelayakan Anda belum terverifikasi. **Continue** memeriksa kembali pilihan Anda dan meminta satu halaman pembayaran Google Play. Layanan tambahan dapat ditagih hari ini. Periksa akun, total dan tanggal perpanjangan sebelum menekan **Subscribe**.
 
 Di **Legacy steps  +**, tombol **Run this step** menjalankan langkah yang dipilih. Jika dasbor dibuka dalam mode terpandu, tombol yang sama bertuliskan **Start sequence**. Setiap langkah berbayar berikutnya memerlukan persetujuan tersendiri.
 
@@ -148,8 +148,8 @@ Pilih Cancel atau tekan Esc untuk keluar dari pratinjau. Terbukanya halaman pemb
 | | Ultra | Pro |
 | --- | --- | --- |
 | Biaya | Google Play menampilkan harga bulanan Ultra setempat dan jumlah yang ditagih hari ini. Pengembalian dana tidak dijamin. | Harga dan verifikasi kartu ditentukan Google |
-| Sebelum pembayaran | Dialog persetujuan terpisah (item, harga, peringatan) tiap pembayaran | Google AI Pro + YouTube Premium Individual + Google Home |
-| Konfirmasi | Manual di Google Play | Periksa ketiga produk. **Continue** memeriksa ulang penawaran dan meminta satu halaman pembayaran Google Play. Kedua layanan tambahan dapat ditagih hari ini. Periksa akun, total dan tanggal perpanjangan sebelum menekan **Subscribe**. |
+| Sebelum pembayaran | Dialog persetujuan terpisah (item, harga, peringatan) tiap pembayaran | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Konfirmasi | Manual di Google Play | **Continue** memeriksa kembali pilihan Anda dan meminta satu halaman pembayaran Google Play. Layanan tambahan dapat ditagih hari ini. Periksa akun, total dan tanggal perpanjangan sebelum menekan **Subscribe**. |
 | Akun | Membaca akun Play aktif; langkah 3–4 Plan A butuh pembelian sebelumnya yang sesuai | Google menentukan kelayakan |
 | Perpanjangan / hasil | Periksa di Google Play | Periksa di Google One atau Google Play |
 

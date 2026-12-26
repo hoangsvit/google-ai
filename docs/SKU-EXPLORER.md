@@ -34,7 +34,7 @@ The same product-ID pattern from `sku_check_core.py` is used by catalog loading,
 
 The private purchase-token database reader has been deleted. Legacy checkout entrypoints reject paid commands before ADB or billing begins. The retired `pro_checkout` section and legacy checkout functions have been removed. Historical query lists remain only for read-only metadata.
 
-> **Billing safety:** The **Pro** tab checks one 18-month trial and two paid monthly add-ons. Adding a diagnostic SKU does not add it to checkout. **Continue** requests a single checkout only after a fresh query matches the reviewed items on the same device and account. The add-ons may be charged immediately. Review and confirm manually in Google Play. The toolkit never taps Subscribe. The Ultra flow retains its separate approvals. Neither scan verifies eligibility or activation.
+> **Billing safety:** The **Pro** tab checks one 18-month trial and paid YouTube and Home add-ons. If Home is absent, Pro and YouTube require their own two-item approval. Adding a diagnostic SKU does not add it to checkout. **Continue** requests a single checkout only after a fresh query matches the reviewed items on the same device and account. The add-ons may be charged immediately. Review and confirm manually in Google Play. The toolkit never taps Subscribe. The Ultra flow retains its separate approvals. Neither scan verifies eligibility or activation.
 
 After editing, run `python -m unittest tests.test_sku_catalog -v` (or the full test suite) before opening a Draft PR targeting `dev`.
 

@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Filipino
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · **Filipino** · [Русский](README.ru.md)
 
@@ -134,7 +134,7 @@ Sa Android 16 pataas, humihinto ang Linux launcher bago device setup dahil mas l
 
 Tatlong tab ang nasa dashboard: **Settings**, **Ultra**, at **Pro**. Sa default, may one-shot bundle scan at bayad na checkout ang **Ultra** gamit ang dropdown (`Google AI Ultra · 30 TB` o `Google AI Ultra · 20 TB`) at **Run this step**, habang ipinapakita ng **Legacy steps  +** ang tatlong-hakbang na Plan A flow ([gabay sa Ultra bundle checkout](docs/ultra-bundle-checkout.md)).
 
-Sa **Pro**, piliin ang **Run this step** para ihambing ang mga presyo nang hindi binubuksan ang pahina ng pagbabayad. Ipinapalagay sa tantiya na may 18 buwang pagsubok sa Pro at dalawang karagdagang serbisyong buwanan ang bayad. Hindi nito kinukumpirma kung Advanced ang Home, kung kwalipikado ka o kung puwedeng pagsamahin ang mga alok. Suriin ang tatlong produkto. Muling susuriin ng **Continue** ang mga alok at hihilingin sa Google Play na buksan ang iisang pahina ng pagbabayad. Maaaring singilin ngayon ang dalawang karagdagang serbisyo. Suriin ang account, kabuuang halaga at mga petsa ng pag-renew bago pindutin ang **Subscribe**.
+Sa **Pro**, piliin ang **Run this step** para ihambing ang mga presyo nang hindi binubuksan ang pahina ng pagbabayad. Suriin ang 18 buwang pagsubok sa Pro at YouTube Premium Individual. Kung walang Home sa resulta ng Google Play, puwede mong aprubahan ang **Pro + YouTube** lang. Kung mayroon, kasama ang Home sa listahan. Hindi pa nakumpirma ang antas na Advanced o kung kwalipikado ka. Muling susuriin ng **Continue** ang mga napiling produkto at hihilingin sa Google Play na buksan ang iisang pahina ng pagbabayad. Maaaring singilin ngayon ang mga karagdagang serbisyo. Suriin ang account, kabuuang halaga at mga petsa ng pag-renew bago pindutin ang **Subscribe**.
 
 Sa **Legacy steps  +**, pinapatakbo ng **Run this step** ang napiling hakbang. Kapag binuksan ang dashboard sa guided mode, **Start sequence** ang nakasulat sa parehong button. Kailangan pa rin ng hiwalay na pag-apruba sa bawat susunod na hakbang na may bayad.
 
@@ -148,8 +148,8 @@ Pindutin ang Cancel o Esc para lumabas sa pagsusuri. Hindi patunay ng pag-activa
 | | Ultra | Pro |
 | --- | --- | --- |
 | Gastos | Ipinapakita ng Google Play ang lokal na buwanang presyo ng Ultra at ang sisingilin ngayon. Walang garantiyang refund. | Google ang nagtatakda ng presyo at card verification |
-| Bago ang checkout | Hiwalay na approval dialog (mga item, presyo, babala) bawat checkout | Google AI Pro + YouTube Premium Individual + Google Home |
-| Kumpirmasyon | Manu-mano sa Google Play | Suriin ang tatlong produkto. Muling susuriin ng **Continue** ang mga alok at hihilingin sa Google Play na buksan ang iisang pahina ng pagbabayad. Maaaring singilin ngayon ang dalawang karagdagang serbisyo. Suriin ang account, kabuuang halaga at mga petsa ng pag-renew bago pindutin ang **Subscribe**. |
+| Bago ang checkout | Hiwalay na approval dialog (mga item, presyo, babala) bawat checkout | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Kumpirmasyon | Manu-mano sa Google Play | Muling susuriin ng **Continue** ang mga napiling produkto at hihilingin sa Google Play na buksan ang iisang pahina ng pagbabayad. Maaaring singilin ngayon ang mga karagdagang serbisyo. Suriin ang account, kabuuang halaga at mga petsa ng pag-renew bago pindutin ang **Subscribe**. |
 | Account | Binabasa ang aktibong Play account; kailangan ng tugmang naunang purchase para sa Plan A Steps 3–4 | Google ang nagtatakda ng eligibility |
 | Renewal/resulta | Suriin sa Google Play | Suriin sa Google One o Google Play |
 

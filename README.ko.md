@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 한국어
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -157,7 +157,7 @@ Windows에서 **Check Device & Offers**를 실행하면 ADB를 찾고, 필요한
 
 대시보드에는 **Settings**, **Ultra**, **Pro** 탭이 있습니다. **Ultra**의 기본 화면은 드롭다운(`Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`)과 **Run this step**을 이용한 원샷 묶음 결제를 제공하며, **Legacy steps  +**를 펼치면 기존의 보호된 3단계 Plan A 흐름을 사용할 수 있습니다([Ultra 원샷 묶음 결제 안내](docs/ultra-bundle-checkout.md)).
 
-**Pro** 탭에서 **Run this step**를 선택하면 결제 화면을 열지 않고 가격을 비교할 수 있습니다. 예상 금액은 Pro 18개월 무료 체험과 월 단위 부가 서비스 두 가지를 가정해 계산합니다. Home이 Advanced 등급인지, 혜택 대상인지, 여러 혜택을 함께 이용할 수 있는지는 확인되지 않습니다. 세 항목을 확인하세요. **Continue**를 누르면 혜택을 다시 확인하고 Google Play에 통합 결제 화면을 요청합니다. 두 부가 서비스 모두 오늘 청구될 수 있습니다. 계정, 총액, 갱신일을 확인한 후 직접 **Subscribe**를 누르세요.
+**Pro** 탭에서 **Run this step**을 선택하면 결제 화면을 열지 않고 가격을 비교할 수 있습니다. Pro 18개월 무료 체험과 YouTube Premium Individual을 확인하세요. Google Play 결과에 Home이 없으면 **Pro + YouTube**만 승인할 수 있습니다. Home이 있으면 세 항목이 표시됩니다. Advanced 등급과 혜택 대상 여부는 확인되지 않았습니다. **Continue**를 누르면 승인한 항목을 다시 확인하고 Google Play에 통합 결제 화면을 요청합니다. 부가 서비스는 오늘 청구될 수 있습니다. 계정, 총액, 갱신일을 확인한 후 직접 **Subscribe**를 누르세요.
 
 **Legacy steps  +** (Initial → Add Ultra → Strip base)에서 **Run this step**을 누르면 선택한 단계가 실행됩니다. 안내 모드로 시작하면 같은 버튼에 **Start sequence**가 표시됩니다. 이후 유료 단계마다 별도 승인이 필요합니다.
 
@@ -171,8 +171,8 @@ Cancel 또는 Esc로 검토 화면을 닫을 수 있습니다. 결제 화면이 
 | | **Ultra** | **Pro** |
 |---|---|---|
 | 필요한 금액 | Google Play에서 현지 Ultra 월 요금과 오늘 청구될 금액을 확인하세요. 환불은 보장되지 않습니다. | 가격과 카드 확인 요건은 Google이 결정합니다. 공식 결제 화면을 확인하세요 |
-| 결제 전 | 결제마다 항목·금액·경고가 포함된 별도 승인 대화상자 표시 | Google AI Pro + YouTube Premium Individual + Google Home |
-| 최종 확인 | Google Play에서 직접 확인합니다 | 세 항목을 확인하세요. **Continue**를 누르면 혜택을 다시 확인하고 Google Play에 통합 결제 화면을 요청합니다. 두 부가 서비스 모두 오늘 청구될 수 있습니다. 계정, 총액, 갱신일을 확인한 후 직접 **Subscribe**를 누르세요. |
+| 결제 전 | 결제마다 항목·금액·경고가 포함된 별도 승인 대화상자 표시 | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| 최종 확인 | Google Play에서 직접 확인합니다 | **Continue**를 누르면 승인한 항목을 다시 확인하고 Google Play에 통합 결제 화면을 요청합니다. 부가 서비스는 오늘 청구될 수 있습니다. 계정, 총액, 갱신일을 확인한 후 직접 **Subscribe**를 누르세요. |
 | 계정 | 활성 Play 계정을 읽습니다; Plan A Step 3–4는 일치하는 이전 구매 내역 필요 | 자격은 Google이 결정합니다 |
 | 갱신 | Google Play 정책에 따릅니다 | Google One / Google Play에서 조건을 확인하세요 |
 | 결과 | Google Play에서 확인하세요 | Google One 또는 Google Play 구독에서 확인하세요. 자격은 보장되지 않습니다 |

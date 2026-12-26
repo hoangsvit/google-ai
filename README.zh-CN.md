@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 简体中文
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -157,7 +157,7 @@ sh run-linux.sh
 
 界面包含 **Settings**、**Ultra** 和 **Pro** 三个标签页。默认情况下，**Ultra** 使用下拉框（`Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`）与 **Run this step** 执行一次性组合扫描和付费结账，而点击 **Legacy steps  +** 可展开原有的三步 Plan A 受控流程（参阅 [Ultra 组合结账说明](docs/ultra-bundle-checkout.md)）。
 
-在 **Pro** 选项卡中，选择 **Run this step** 即可比较价格，无需打开付款页面。估算假设 Pro 试用期为 18 个月，另有两项按月付费的附加服务。此功能无法确认 Home 是否为 Advanced 版、你是否符合优惠条件或这些优惠能否叠加。 请核对全部三项产品。选择 **Continue** 后，工具会重新检查优惠并请求 Google Play 打开统一付款页面。两项附加服务都可能在今天收费。请核对账号、总额和续费日期后再自行点击 **Subscribe**。
+在 **Pro** 选项卡中，选择 **Run this step** 即可比较价格，无需打开付款页面。 请核对 Pro 18 个月试用和 YouTube Premium Individual。如果 Google Play 未返回 Home，可以只批准 **Pro + YouTube**。如果返回 Home，页面会列出三项产品。尚未确认 Home 是否为 Advanced 版，也未确认优惠资格。 选择 **Continue** 后，工具会重新检查已批准的项目并请求 Google Play 打开统一付款页面。附加服务可能在今天收费。请核对账号、总额和续费日期后再自行点击 **Subscribe**。
 
 在 **Legacy steps  +** (Initial → Add Ultra → Strip base) 中，**Run this step** 用于运行所选步骤。以引导模式启动时，同一个按钮会显示为 **Start sequence**。后续每个付费步骤仍需单独确认。
 
@@ -171,8 +171,8 @@ sh run-linux.sh
 | | **Ultra** | **Pro** |
 |---|---|---|
 | 所需资金 | Google Play 会显示 Ultra 在当地的月费和当天应付金额。退款没有保证。 | 价格和银行卡验证要求由 Google 决定，请查看官方结账页面 |
-| 结账之前 | 每次打开结账都需要单独确认（列出项目、价格和警告） | Google AI Pro + YouTube Premium Individual + Google Home |
-| 最终确认 | 由你在 Google Play 中确认 | 请核对全部三项产品。选择 **Continue** 后，工具会重新检查优惠并请求 Google Play 打开统一付款页面。两项附加服务都可能在今天收费。请核对账号、总额和续费日期后再自行点击 **Subscribe**。 |
+| 结账之前 | 每次打开结账都需要单独确认（列出项目、价格和警告） | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| 最终确认 | 由你在 Google Play 中确认 | 选择 **Continue** 后，工具会重新检查已批准的项目并请求 Google Play 打开统一付款页面。附加服务可能在今天收费。请核对账号、总额和续费日期后再自行点击 **Subscribe**。 |
 | 账号 | 读取当前激活的 Play 账号；Plan A 第 3–4 步需要匹配的已有购买记录 | 资格由 Google 决定 |
 | 续费 | 以 Google Play 为准 | 在 Google One / Google Play 查看条款 |
 | 结果 | 请在 Google Play 中核实 | 在 Google One 或 Google Play 订阅中核实；不保证符合资格 |

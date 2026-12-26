@@ -191,17 +191,20 @@ class ProOfferReview(ModalScreen[bool]):
     #pro_review_actions Button { width: 1fr; min-width: 0; }
     """
 
-    def __init__(self, report: str, profile: str) -> None:
+    def __init__(self, report: str, profile: str, *, include_home: bool = True) -> None:
         super().__init__()
         self.report, self.profile = report, profile
+        self.include_home = include_home
 
     def compose(self) -> ComposeResult:
         with Vertical(id="pro_review_card"):
-            yield Static("Pro + YouTube + Home · " + self.profile, markup=False)
+            title = "Pro + YouTube + Home" if self.include_home else "Pro + YouTube"
+            yield Static(f"{title} · {self.profile}", markup=False)
             with VerticalScroll(id="pro_review_scroll", can_focus=True):
                 yield Static(self.report, id="pro_review_rows", markup=False)
-            yield Static("Paid add-ons may be charged today. Continue requests one Google Play checkout. "
-                         "Check all three items, amount due and renewal dates before you tap Subscribe.",
+            charge = "YouTube and Home" if self.include_home else "YouTube"
+            yield Static(f"{charge} may be charged today. Continue requests one Google Play checkout. "
+                         "Check the items, amount due and renewal dates before you tap Subscribe.",
                          id="pro_review_warning")
             with Horizontal(id="pro_review_actions"):
                 yield Button("Cancel", id="pro_review_cancel")
@@ -2074,7 +2077,7 @@ class GoogleAITUI(App[None]):
         return previous_step, tuple(zip(controls, previous))
 
     # -- Pro offer review ---------------------------------------------------
-    # Opening checkout requires a separate review of the exact three items.
+    # Opening checkout requires a separate review of the exact selected items.
 
     def _set_pro_state(self, state: str) -> None:
         self.query_one("#stage_pro", Static).update(f"Pro · {state}")
@@ -2275,8 +2278,9 @@ class GoogleAITUI(App[None]):
             self._set_message("Incomplete pricing. Scan again before requesting checkout.")
             return
         self._set_pro_state("Review")
-        self._set_status("Pro · Review all three items")
-        self._set_message("Two paid add-ons. Google Play determines the final amount and eligibility.")
+        include_home = len(trials) == 3
+        self._set_status("Pro · Review Pro + YouTube" + (" + Home" if include_home else ""))
+        self._set_message("Google Play determines the final amount and eligibility.")
         digest = bundle_approval(trials, serial, account)
 
         def finished(confirmed: bool | None) -> None:
@@ -2289,7 +2293,7 @@ class GoogleAITUI(App[None]):
                 return
             self._launch_pro_bundle(digest, serial, account)
 
-        self.push_screen(ProOfferReview(report, mask_email(account)), finished)
+        self.push_screen(ProOfferReview(report, mask_email(account), include_home=include_home), finished)
 
     def _launch_pro_bundle(self, digest: str, serial: str, account: str) -> None:
         previous_step, controls = self._lock_pro_controls(

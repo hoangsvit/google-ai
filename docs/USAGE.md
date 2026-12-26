@@ -14,7 +14,7 @@ Choose **Play subscriptions** at the top of the dashboard to open Google Play su
 
 In **Pro**, select **Run this step** next to **Pro + YouTube + Home**. The scan checks the selected Android device and Play account. It can close Google One and Google Pay during setup. **Stop scan** cancels the query. Cancel or Esc leaves the review without checkout.
 
-The review requires one free 18-month Pro phase and monthly renewals for Pro, Google Home and YouTube Premium Individual in one currency. The Home tier is unverified. Both add-ons may be charged today. **Continue** rechecks the exact products, offers, prices and billing periods before requesting one Google Play checkout. If anything changes, scan again. Check each item, the account, amount due and renewal dates before you personally tap **Subscribe**. Google Play can reject the request. Verify activation in Play subscriptions.
+The review requires a free 18-month Pro phase and monthly renewals for Pro and YouTube Premium Individual in one currency. When Google Play returns no Home product, the review shows **Pro + YouTube** only. If Home is present, it must have one valid monthly base price. The Home tier is unverified. Listed add-ons may be charged today. **Continue** rechecks the exact products, offers, prices and billing periods before requesting one Google Play checkout. If anything changes, scan again. Check each item, the account, amount due and renewal dates before you personally tap **Subscribe**. Google Play can reject the request. Verify activation in Play subscriptions.
 
 ### Start with Check Device & Offers
 

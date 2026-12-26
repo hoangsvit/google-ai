@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 日本語
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -157,7 +157,7 @@ Windows で **Check Device & Offers** を実行すると ADB を探し、必要�
 
 ダッシュボードには **Settings**、**Ultra**、**Pro** タブがあります。既定では **Ultra** はプラン選択ドロップダウン（`Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB`）と **Run this step** によるワンショット一括チェックアウトを提供し、**Legacy steps  +** を開くと保護された 3 段階の Plan A 手順を利用できます（[Ultra 一括チェックアウト案内](docs/ultra-bundle-checkout.md)）。
 
-**Pro** タブの **Run this step** で、購入画面を開かずに料金を比較できます。試算では、Pro の 18 か月間の無料体験と月額制の追加サービス 2 件を想定しています。Home が Advanced かどうか、特典の対象かどうか、併用できるかどうかは確認できません。 3 件の内容を確認してください。**Continue** で特典を再確認し、Google Play に一括購入画面の表示をリクエストします。追加サービス 2 件は本日請求される場合があります。アカウント、合計金額、更新日を確認してから、ご自身で **Subscribe** を押してください。
+**Pro** タブの **Run this step** で、購入画面を開かずに料金を比較できます。 Pro の 18 か月間の無料体験と YouTube Premium Individual を確認してください。Google Play の結果に Home がない場合は、**Pro + YouTube** のみを承認できます。Home がある場合は 3 件が表示されます。Advanced プランかどうか、特典の対象かどうかは未確認です。 **Continue** で承認した項目を再確認し、Google Play に一括購入画面の表示をリクエストします。追加サービスは本日請求される場合があります。アカウント、合計金額、更新日を確認してから、ご自身で **Subscribe** を押してください。
 
 **Legacy steps  +** (Initial → Add Ultra → Strip base) では、**Run this step** で選択したステップを実行します。ガイド付きモードで起動した場合は、同じボタンの表示が **Start sequence** に変わります。以降の有料ステップでも、その都度確認が必要です。
 
@@ -171,8 +171,8 @@ Cancel または Esc で確認画面を閉じられます。購入画面が開�
 | | **Ultra** | **Pro** |
 |---|---|---|
 | 必要な金額 | Google Play に現地の Ultra 月額料金と当日の請求額が表示されます。返金の保証はありません。 | 料金やカード確認の要件は Google が決定します。公式決済画面で確認してください |
-| チェックアウトの前 | チェックアウトごとに項目・金額・警告を含む個別の確認画面を表示 | Google AI Pro + YouTube Premium Individual + Google Home |
-| 最終確認 | Google Play で確認します | 3 件の内容を確認してください。**Continue** で特典を再確認し、Google Play に一括購入画面の表示をリクエストします。追加サービス 2 件は本日請求される場合があります。アカウント、合計金額、更新日を確認してから、ご自身で **Subscribe** を押してください。 |
+| チェックアウトの前 | チェックアウトごとに項目・金額・警告を含む個別の確認画面を表示 | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| 最終確認 | Google Play で確認します | **Continue** で承認した項目を再確認し、Google Play に一括購入画面の表示をリクエストします。追加サービスは本日請求される場合があります。アカウント、合計金額、更新日を確認してから、ご自身で **Subscribe** を押してください。 |
 | アカウント | アクティブな Play アカウントを読み取ります；Plan A Step 3–4 には一致する既存購入が必要 | 利用資格は Google が決定します |
 | 更新 | Google Play の規定に従います | Google One / Google Play で条件を確認してください |
 | 結果 | Google Play で確認してください | Google One または Google Play の定期購入で確認してください。利用資格は保証されません |

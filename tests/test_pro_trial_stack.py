@@ -464,17 +464,36 @@ class PaidBundleTests(unittest.TestCase):
         self.assertNotIn(stack.LAUNCHED_MARKER, output)
         self.assertEqual(len(bridge.launched), 1)
 
-    def test_missing_home_never_falls_back_to_two_products(self):
+    def test_missing_home_requires_new_two_product_approval(self):
+        bridge = self.bridge()
+        bridge.rows.pop(1)
+        status, output = self.invoke(bridge)
+        self.assertEqual(status, 0)
+        pair = bundle.parse_review(output)
+        self.assertEqual(pair, [QUOTE[0], QUOTE[2]])
+        self.assertIn(stack.CHANGED_MARKER, self.invoke(bridge, bundle.approval(QUOTE, SERIAL, ACCOUNT))[1])
+        digest = bundle.approval(pair, SERIAL, ACCOUNT)
+        self.assertIn(stack.CHANGED_MARKER, self.invoke(self.bridge(), digest)[1])
+        self.assertFalse(bridge.launched)
+        self.assertEqual(self.invoke(bridge, digest)[0], 0)
+        self.assertEqual(len(bridge.launched), 1)
+        self.assertEqual(bridge.launched[0]["expectedProducts"], [CANDIDATES[0], CANDIDATES[2]])
+
+    def test_incomplete_query_requires_complete_pair_before_review(self):
         bridge = self.bridge()
         bridge.rows.pop(1)
         bridge.query_incomplete = True
-        for approved in (None, bundle.approval(QUOTE, SERIAL, ACCOUNT)):
-            status, output = self.invoke(bridge, approved)
-            self.assertNotEqual(status, 0)
-            self.assertIn("Google Home: no matching offer returned", output)
-            self.assertIn(stack.NOT_OPENED_MARKER, output)
-            self.assertNotIn(stack.SCAN_MARKER, output)
-            self.assertFalse(bridge.launched)
+        self.assertNotEqual(self.invoke(bridge)[0], 0)
+        self.assertFalse(bridge.launched)
+        def query(products):
+            bridge.query_incomplete = len(products) == 3
+            return bridge.rows
+        bridge.query = MagicMock(side_effect=query)
+        status, output = self.invoke(bridge)
+        self.assertEqual(status, 0)
+        self.assertEqual(bundle.parse_review(output), [QUOTE[0], QUOTE[2]])
+        self.assertEqual(bridge.query.call_args.args[0], [CANDIDATES[0], CANDIDATES[2]])
+        self.assertFalse(bridge.launched)
 
 
 class DefaultTabTests(unittest.IsolatedAsyncioTestCase):
@@ -544,6 +563,28 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
         app = GoogleAITUI(repo=Path(directory))
         app._selected_account = account
         return app
+
+    async def test_pair_review_shows_only_youtube_price_before_continue(self):
+        pair = [QUOTE[0], QUOTE[2]]
+        scan = SimpleNamespace(returncode=0, stdout=stack.SCAN_MARKER + json.dumps(pair))
+        with tempfile.TemporaryDirectory() as directory:
+            app = self.make_app(directory)
+            with (patch.object(app, "_checkout_device", return_value=SERIAL),
+                  patch.object(app, "_poll_connection"),
+                  patch("tui.run_child", side_effect=[scan, LAUNCH_OK]) as run):
+                async with app.run_test(size=(90, 20)) as pilot:
+                    await pilot.click("#tab_pro")
+                    await press(app, pilot, "#stack_pro_step")
+                    await settle(app, pilot, lambda: approval_open(app))
+                    run.assert_called_once()
+                    self.assertIn("Google Home is not included", app.screen.report)
+                    self.assertNotIn(CANDIDATES[1], app.screen.report)
+                    self.assertIn("640 JPY", app.screen.report)
+                    self.assertIn("3640 JPY", app.screen.report)
+                    self.assertIn("YouTube", str(app.screen.query_one("#pro_review_warning", Static).render()))
+                    await press(app, pilot, "#pro_review_continue")
+                    await settle(app, pilot, lambda: run.call_count == 2 and idle(app))
+                    self.assertEqual(run.call_args.args[0][-1], bundle.approval(pair, SERIAL, ACCOUNT))
 
     async def test_review_exact_bundle_then_launch_only_after_continue(self):
         for size in ((90, 20), (110, 35)):

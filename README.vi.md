@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Tiếng Việt
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -159,7 +159,7 @@ Trên Windows, khi chạy **Check Device & Offers**, công cụ tìm ADB và th�
 
 Giao diện có ba tab **Settings**, **Ultra** và **Pro**. Mặc định, **Ultra** dùng luồng gộp một lần (one-shot) qua menu thả xuống (`Google AI Ultra · 30 TB` hoặc `Google AI Ultra · 20 TB`) và nút **Run this step**, còn **Legacy steps  +** mở rộng quy trình 3 bước Plan A có kiểm soát ([hướng dẫn gói gộp Ultra một lần](docs/ultra-bundle-checkout.md)).
 
-Trong tab **Pro**, chọn **Run this step** để so sánh giá mà không mở màn hình thanh toán. Chi phí ước tính dựa trên giả định dùng thử Pro 18 tháng và trả phí hằng tháng cho hai dịch vụ bổ sung. Công cụ chưa xác minh gói Home là Advanced, điều kiện hưởng ưu đãi hay khả năng đăng ký chung. Hãy kiểm tra cả ba mục. **Continue** kiểm tra lại ưu đãi rồi yêu cầu mở một màn hình thanh toán Google Play. Cả hai dịch vụ bổ sung có thể bị tính phí ngay hôm nay. Kiểm tra tài khoản, tổng tiền và ngày gia hạn trước khi tự nhấn **Subscribe**.
+Trong tab **Pro**, chọn **Run this step** để so sánh giá mà không mở màn hình thanh toán. Kiểm tra ưu đãi dùng thử Pro 18 tháng và YouTube Premium Individual. Nếu Google Play không trả về sản phẩm Home, bạn có thể duyệt riêng **Pro + YouTube**. Nếu có Home, màn hình duyệt sẽ liệt kê cả ba gói. Công cụ chưa xác minh hạng Advanced hay điều kiện hưởng ưu đãi. **Continue** kiểm tra lại các mục đã duyệt và yêu cầu mở một màn hình thanh toán Google Play. Dịch vụ bổ sung có thể bị tính phí ngay hôm nay. Kiểm tra tài khoản, tổng tiền và ngày gia hạn trước khi tự nhấn **Subscribe**.
 
 Trong **Legacy steps  +** (Initial → Add Ultra → Strip base), nút **Run this step** chạy bước đã chọn. Nếu khởi động giao diện ở chế độ hướng dẫn, chính nút đó mang tên **Start sequence**. Mỗi bước trả phí tiếp theo vẫn cần xác nhận riêng.
 
@@ -173,8 +173,8 @@ Chọn Cancel hoặc nhấn Esc để đóng màn hình xem lại. Mở màn hì
 | | **Ultra** | **Pro** |
 |---|---|---|
 | Số tiền cần có | Google Play hiển thị giá Ultra hằng tháng theo khu vực và số tiền phải trả hôm nay. Không bảo đảm hoàn tiền. | Google quyết định giá và yêu cầu xác minh thẻ; kiểm tra trang thanh toán chính thức |
-| Trước khi thanh toán | Hộp thoại duyệt riêng (hiển thị các mục, giá và cảnh báo) cho mỗi lần thanh toán | Google AI Pro + YouTube Premium Individual + Google Home |
-| Xác nhận cuối | Bạn xác nhận trong Google Play | Hãy kiểm tra cả ba mục. **Continue** kiểm tra lại ưu đãi rồi yêu cầu mở một màn hình thanh toán Google Play. Cả hai dịch vụ bổ sung có thể bị tính phí ngay hôm nay. Kiểm tra tài khoản, tổng tiền và ngày gia hạn trước khi tự nhấn **Subscribe**. |
+| Trước khi thanh toán | Hộp thoại duyệt riêng (hiển thị các mục, giá và cảnh báo) cho mỗi lần thanh toán | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Xác nhận cuối | Bạn xác nhận trong Google Play | **Continue** kiểm tra lại các mục đã duyệt và yêu cầu mở một màn hình thanh toán Google Play. Dịch vụ bổ sung có thể bị tính phí ngay hôm nay. Kiểm tra tài khoản, tổng tiền và ngày gia hạn trước khi tự nhấn **Subscribe**. |
 | Tài khoản | Đọc tài khoản Play đang hoạt động; Plan A Step 3–4 cần giao dịch khớp trước đó | Google quyết định điều kiện ưu đãi |
 | Gia hạn | Theo Google Play | Kiểm tra điều khoản trên Google One / Google Play |
 | Kết quả | Kiểm tra trong Google Play | Kiểm tra trong Google One hoặc mục đăng ký Google Play; không đảm bảo đủ điều kiện |

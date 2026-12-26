@@ -154,7 +154,7 @@ The `main` branch is the stable entrypoint for Linux. The launcher opens the das
 
 The dashboard has **Settings**, **Ultra** and **Pro** tabs. By default, **Ultra** offers a one-shot bundle scan and paid checkout using the plan dropdown (`Google AI Ultra · 30 TB` or `Google AI Ultra · 20 TB`) and **Run this step**, while **Legacy steps  +** reveals the guarded three-step Plan A workflow ([Ultra one-shot bundle guide](docs/ultra-bundle-checkout.md)).
 
-In **Pro**, choose **Run this step** to compare prices without opening checkout. The estimate assumes an 18-month Pro trial and two monthly add-ons. It does not verify Home Advanced, eligibility or combined availability. Review all three items. **Continue** checks the offers again and requests one Google Play checkout. Both add-ons may be charged today. Check the account, total and renewal dates before tapping **Subscribe** yourself.
+In **Pro**, choose **Run this step** to compare prices without opening checkout. Review the 18-month Pro trial and YouTube Premium Individual. If Google Play returns no Home product, you can approve **Pro + YouTube** alone. Otherwise the review includes Home. The Advanced tier and eligibility are unverified. **Continue** rechecks the reviewed items and requests one Google Play checkout. Paid add-ons may be charged today. Check the account, total and renewal dates before tapping **Subscribe** yourself.
 
 In **Legacy steps  +**, **Run this step** runs the selected step. When the dashboard starts in guided mode, the same button reads **Start sequence**. Each subsequent paid step requires separate approval.
 
@@ -168,8 +168,8 @@ Cancel or Esc closes the review. Opening checkout does not confirm activation.
 | | **Ultra** | **Pro** |
 |---|---|---|
 | Money needed | Google Play displays the local monthly Ultra price and the amount due today. Refunds are not guaranteed. | Google determines the price and any card verification requirement; review the official checkout |
-| Before checkout | Separate approval dialog (shows items, prices and warnings) for each checkout | Google AI Pro + YouTube Premium Individual + Google Home |
-| Final confirmation | You confirm in Google Play | Review all three items. **Continue** checks the offers again and requests one Google Play checkout. Both add-ons may be charged today. Check the account, total and renewal dates before tapping **Subscribe** yourself. |
+| Before checkout | Separate approval dialog (shows items, prices and warnings) for each checkout | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Final confirmation | You confirm in Google Play | **Continue** rechecks the reviewed items and requests one Google Play checkout. Paid add-ons may be charged today. Check the account, total and renewal dates before tapping **Subscribe** yourself. |
 | Account | Reads the active Play account; Plan A Steps 3–4 require a matching prior purchase | Eligibility is determined by Google |
 | Renewal | Per Google Play | Review the terms in Google One / Google Play |
 | Result | Verify in Google Play | Verify in Google One or Google Play subscriptions; eligibility is not guaranteed |

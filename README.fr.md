@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Français
 
-<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Français** · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -157,7 +157,7 @@ Sous Windows, **Check Device & Offers** recherche ADB et tente, si nécessaire, 
 
 Le tableau de bord comporte trois onglets : **Settings**, **Ultra** et **Pro**. Par défaut, **Ultra** propose un paiement groupé en une étape via la liste déroulante (`Google AI Ultra · 30 TB` ou `Google AI Ultra · 20 TB`) et **Run this step**, tandis que **Legacy steps  +** affiche les trois étapes protégées du Plan A ([guide du lot Ultra en une étape](docs/ultra-bundle-checkout.md)).
 
-Dans **Pro**, choisissez **Run this step** pour comparer les prix sans ouvrir l’écran de paiement. L’estimation suppose un essai Pro de 18 mois et deux options mensuelles. Elle ne confirme ni la formule Home Advanced, ni votre admissibilité, ni la possibilité de cumuler ces offres. Vérifiez les trois produits. **Continue** vérifie à nouveau les offres et demande un paiement groupé dans Google Play. Les deux options peuvent être facturées dès aujourd’hui. Vérifiez le compte, le total et les dates de renouvellement avant de choisir **Subscribe**.
+Dans **Pro**, choisissez **Run this step** pour comparer les prix sans ouvrir l’écran de paiement. Vérifiez l’essai Pro de 18 mois et YouTube Premium Individual. Si Google Play ne renvoie pas Home, vous pouvez approuver **Pro + YouTube** seuls. Sinon, le récapitulatif inclut Home. La formule Advanced et votre admissibilité restent à vérifier. **Continue** vérifie à nouveau les produits et demande un paiement groupé dans Google Play. Les options peuvent être facturées dès aujourd’hui. Vérifiez le compte, le total et les dates de renouvellement avant de choisir **Subscribe**.
 
 Dans **Legacy steps  +** (Initial → Add Ultra → Strip base), **Run this step** lance l’étape sélectionnée. Lorsque le tableau de bord démarre en mode guidé, ce même bouton porte le nom **Start sequence**. Chaque étape payante suivante demande une confirmation distincte.
 
@@ -171,8 +171,8 @@ Utilisez Cancel ou Échap pour quitter le récapitulatif. L’ouverture du paiem
 | | **Ultra** | **Pro** |
 |---|---|---|
 | Somme nécessaire | Google Play affiche le tarif mensuel local d’Ultra et le montant dû aujourd’hui. Le remboursement n’est pas garanti. | Google détermine le prix et les exigences de vérification de la carte ; consultez le paiement officiel |
-| Avant le paiement | Approbation distincte (articles, montants et avertissements) pour chaque paiement | Google AI Pro + YouTube Premium Individual + Google Home |
-| Confirmation finale | Vous confirmez dans Google Play | Vérifiez les trois produits. **Continue** vérifie à nouveau les offres et demande un paiement groupé dans Google Play. Les deux options peuvent être facturées dès aujourd’hui. Vérifiez le compte, le total et les dates de renouvellement avant de choisir **Subscribe**. |
+| Avant le paiement | Approbation distincte (articles, montants et avertissements) pour chaque paiement | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Confirmation finale | Vous confirmez dans Google Play | **Continue** vérifie à nouveau les produits et demande un paiement groupé dans Google Play. Les options peuvent être facturées dès aujourd’hui. Vérifiez le compte, le total et les dates de renouvellement avant de choisir **Subscribe**. |
 | Compte | Lit le compte Play actif ; les étapes 3–4 du Plan A nécessitent un achat correspondant préalable | Google détermine l’éligibilité |
 | Renouvellement | Selon Google Play | Consultez les conditions dans Google One / Google Play |
 | Résultat | À vérifier dans Google Play | Vérifiez dans Google One ou les abonnements Google Play ; l’éligibilité n’est pas garantie |
