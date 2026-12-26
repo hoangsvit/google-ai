@@ -32,9 +32,39 @@ class BundlePreviewTests(unittest.TestCase):
             self.assertIn(value, out.getvalue())
         self.assertNotIn("secret-example", out.getvalue())
 
+    def test_incomplete_scan_never_estimates_or_exposes_private_fields(self):
+        self.rows[0]["token"] = "secret-example"
+        available, report = preview.format_preview(dict(status="observed", items=self.rows,
+                                                        account="secret-example", truncated=True))
+        self.assertNotIn("secret-example", report)
+        self.assertFalse(available)
+        self.assertIn("Estimate withheld", report)
+
+    def test_failure_reports_safe_reason_only(self):
+        runner = Mock()
+        for status, reason in (("billing_unavailable", "BillingClient"),
+                               ("no_offers", "without available subscription offers"),
+                               ("secret-example", "could not complete")):
+            runner.check_skus.return_value = dict(status=status, items=self.rows)
+            with self.subTest(status=status), patch.dict("sys.modules", sku_check_runner=runner), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(preview.main(["--serial", "fake"]), 1)
+                self.assertIn(reason, out.getvalue())
+                self.assertNotIn("secret-example", out.getvalue())
+                self.assertNotIn("JPY", out.getvalue())
+
+    def test_conflicting_prices_for_same_offer(self):
+        duplicate = dict(self.rows[1], phases=[phase(999)])
+        for rows in (self.rows + [duplicate], [duplicate] + self.rows):
+            result = sanitize_offers(rows, list(preview.CANDIDATES))
+            self.assertIn(preview.HOME, result["unusable_skus"])
+            self.assertFalse(any(r["sku"] == preview.HOME for r in result["items"]))
+            with self.assertRaises(ValueError):
+                preview.estimate(result)
+
     def test_incompatible(self):
         for change in (dict(currency="USD"), dict(billing_period="P1Y"),
-                       dict(recurrence_mode=3), dict(price_amount_micros="0")):
+                       dict(recurrence_mode=3), dict(price_amount_micros="0"),
+                       dict(billing_cycle_count=2), dict(billing_cycle_count=None)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.rows[1]["phases"] = [{**phase(1000), **change}]
                 preview.estimate(sanitize_offers(self.rows, list(preview.CANDIDATES)))

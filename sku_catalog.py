@@ -33,6 +33,8 @@ class CatalogError(ValueError):
 
 @dataclass(frozen=True)
 class SkuCatalog:
+    pro_bundle: tuple[str, str, str]
+    pro_bundle_offer: str
     pro_trial_products: tuple[str, ...]
     pro_reference_product: str
     plan_a_base: str
@@ -103,7 +105,16 @@ def parse_catalog(data: object) -> SkuCatalog:
     warning_product = _sku(display.get("pro_15_month_product"), "display.pro_15_month_product")
     if reference not in products or warning_product not in products:
         raise CatalogError("Pro reference and warning products must belong to pro_trials.products")
+    bundle = _section(data, "pro_bundle")
+    pro, home, youtube = (_sku(bundle.get(k), f"pro_bundle.{k}") for k in ("pro", "home", "youtube"))
+    offer = bundle.get("offer")
+    if (pro not in products or home == youtube or {home, youtube}.intersection(products)
+            or {home, youtube}.intersection(plan_a_skus + tuple(monthly.values()))
+            or not isinstance(offer, str) or not re.fullmatch(r"[a-z0-9-]{1,63}", offer)):
+        raise CatalogError("Invalid Pro trial, add-on products or offer ID")
     return SkuCatalog(
+        pro_bundle=(pro, home, youtube),
+        pro_bundle_offer=offer,
         pro_trial_products=products,
         pro_reference_product=reference,
         plan_a_base=plan_a_skus[0],

@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 日本語
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -155,22 +155,24 @@ Windows で **Check Device & Offers** を実行すると ADB を探し、必要�
 
 ### プランの選び方：Ultra と Pro
 
-ダッシュボードには **Settings**、**Ultra**、**Pro** タブがあります。既定では **Ultra** はプラン選択ドロップダウン（`Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB`）と **Run this step** によるワンショット一括チェックアウトを提供し、**Legacy steps  +** を開くと保護された 3 段階の Plan A 手順を利用できます（[Ultra 一括チェックアウト案内](docs/ultra-bundle-checkout.md)）。**Pro** タブ（**Scan and review Pro offers**）は `$0` の Pro トライアルを検索して選択画面を表示し、Continue は Android で決済画面を開く要求を出しますが成功は保証されません。
+ダッシュボードには **Settings**、**Ultra**、**Pro** タブがあります。既定では **Ultra** はプラン選択ドロップダウン（`Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB`）と **Run this step** によるワンショット一括チェックアウトを提供し、**Legacy steps  +** を開くと保護された 3 段階の Plan A 手順を利用できます（[Ultra 一括チェックアウト案内](docs/ultra-bundle-checkout.md)）。
+
+**Pro** タブの **Run this step** で、購入画面を開かずに料金を比較できます。試算では、Pro の 18 か月間の無料体験と月額制の追加サービス 2 件を想定しています。Home が Advanced かどうか、特典の対象かどうか、併用できるかどうかは確認できません。 3 件の内容を確認してください。**Continue** で特典を再確認し、Google Play に一括購入画面の表示をリクエストします。追加サービス 2 件は本日請求される場合があります。アカウント、合計金額、更新日を確認してから、ご自身で **Subscribe** を押してください。
 
 **Legacy steps  +** (Initial → Add Ultra → Strip base) では、**Run this step** で選択したステップを実行します。ガイド付きモードで起動した場合は、同じボタンの表示が **Start sequence** に変わります。以降の有料ステップでも、その都度確認が必要です。
 
 > [!WARNING]
 > **Antigravity の互換性に関する警告：** 15 か月の Pro トライアル（`g1.2tb.ai.15months_eft`）では Antigravity の高度なモデルへのアクセスが制限される可能性があるとコミュニティで報告されています。Google はこの SKU 固有の制限を確認していません。他のトライアルでも互換性は保証されないため、Google の公式サービスで特典を確認してください。
 
-**Ultra**（既定のワンショット構成）では `Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB` を選んで **Run this step** を押すと、現在の Google Play アカウントを確認し、17 件の Pro トライアル候補と選択中の Ultra SKU（15 か月・18 か月を除く）を照会します。初回 `$0` トライアルを期間の短い順に並べて有料の月額 Ultra を最後に追加した一覧を確認画面に表示し、**Continue** で Google Play の決済画面を開きます（ボタン表示は **Opening...**）。**Pro** で **Scan and review Pro offers** の横にある **Run this step** を選択して検索し、**All Offers**（既定）、**Exclude 15-Month Offer**、または **Custom Selection** を選びます。フィルターは確認対象を変更します。選択の動作はオフラインテストで検証されていますが、実際の Android 端末での決済は未検証です。表示されたオファーは利用資格を保証しません。**Continue** から公式サービスで利用可能なオファーを確認し、契約してください。
+**Ultra**（既定のワンショット構成）では `Google AI Ultra · 30 TB` または `Google AI Ultra · 20 TB` を選んで **Run this step** を押すと、現在の Google Play アカウントを確認し、17 件の Pro トライアル候補と選択中の Ultra SKU（15 か月・18 か月を除く）を照会します。初回 `$0` トライアルを期間の短い順に並べて有料の月額 Ultra を最後に追加した一覧を確認画面に表示し、**Continue** で Google Play の決済画面を開きます（ボタン表示は **Opening...**）。
 
-状態は **Ready** から **Scanning**、**Review** へ移行します。Continue は Android 上で決済画面の起動を要求しますが、成功は保証されません。検索または決済起動の失敗は **Failed**、Pro 検索が成功してもオファーがない場合は **Completed** になります。Cancel または Esc でキャンセルして **Ready** に戻り、決済は開始しません。選択が空の場合は Continue を無効にします。Completed は Pro 検索成功でオファーがなかった場合、または決済画面が開いたと報告された場合を示します。どちらも契約の有効化を意味しません。結果が不明な場合は再試行前に Google Play を確認してください。
+Cancel または Esc で確認画面を閉じられます。購入画面が開いても、利用開始が確定したわけではありません。
 
 | | **Ultra** | **Pro** |
 |---|---|---|
 | 必要な金額 | Google Play に現地の Ultra 月額料金と当日の請求額が表示されます。返金の保証はありません。 | 料金やカード確認の要件は Google が決定します。公式決済画面で確認してください |
-| チェックアウトの前 | チェックアウトごとに項目・金額・警告を含む個別の確認画面を表示 | 検索結果と Continue、Cancel を表示；Android の Google One と Google Pay が閉じられる場合があります |
-| 最終確認 | Google Play で確認します | Continue は Android 上で決済画面の起動を要求します。確認前に実際の条件を確認してください。ツールは契約を自動で確定しません |
+| チェックアウトの前 | チェックアウトごとに項目・金額・警告を含む個別の確認画面を表示 | Google AI Pro + YouTube Premium Individual + Google Home |
+| 最終確認 | Google Play で確認します | 3 件の内容を確認してください。**Continue** で特典を再確認し、Google Play に一括購入画面の表示をリクエストします。追加サービス 2 件は本日請求される場合があります。アカウント、合計金額、更新日を確認してから、ご自身で **Subscribe** を押してください。 |
 | アカウント | アクティブな Play アカウントを読み取ります；Plan A Step 3–4 には一致する既存購入が必要 | 利用資格は Google が決定します |
 | 更新 | Google Play の規定に従います | Google One / Google Play で条件を確認してください |
 | 結果 | Google Play で確認してください | Google One または Google Play の定期購入で確認してください。利用資格は保証されません |

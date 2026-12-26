@@ -121,6 +121,20 @@ class SKUMetadataTests(unittest.TestCase):
         self.assertEqual(out["status"], "device_not_ready")
         self.assertEqual(out["items"], [])
 
+    def test_attach_failure_is_distinct_from_missing_offers(self):
+        device = Mock()
+        device.attach.side_effect = RuntimeError("private-example")
+        with (patch.object(runner, "find_adb", return_value="adb"),
+              patch.object(runner, "online_serials", return_value=["fixture"]),
+              patch.object(runner, "_adb_output", side_effect=["42", "module_521.apk", "42"]),
+              patch.object(runner, "_frida_device", return_value=device)):
+            out = runner.check_skus("fixture", ["g1.example"])
+        device.attach.assert_called_once_with(42)
+        self.assertEqual(out["status"], "frida_unavailable")
+        self.assertIn("Frida", core.render_result(out))
+        self.assertNotIn("private-example", str(out))
+        self.assertEqual(out["items"], [])
+
     def test_runner_fails_closed_for_invalid_serial(self):
         with patch.object(runner, "find_adb", side_effect=RuntimeError("must not be called")) as find:
             out = runner.check_skus("../../bad", ["g1.play.20tb"])

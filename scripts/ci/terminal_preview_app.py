@@ -7,14 +7,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tui import AccountPicker, Approval, GoogleAITUI, ProOfferReview, ProToUltraReview  # noqa: E402
+from tui import AccountPicker, Approval, GoogleAITUI, ProOfferReview, SetupNotice, ProToUltraReview  # noqa: E402
 from ultra_checkout import (ULTRA, LAUNCHED, review_text,  # noqa: E402
                             select_offers, public_rows)
 from ultra_upgrade import UPGRADE_LAUNCHED, UPGRADE_SCAN  # noqa: E402
 from rich.markup import escape  # noqa: E402
 from tui_core import Outcome, account_picker_options  # noqa: E402
 from device_diagnostics import ConnectionStatus  # noqa: E402
-from textual.widgets import Button, Select, SelectionList, Static  # noqa: E402
+from textual.widgets import Button, Select, Static  # noqa: E402
 
 SCENARIOS = {"startup", "disconnected", "offer_found", "step_picker", "approval", "review",
              "linux_startup", "linux_step_picker", "sku_offers", "sku_missing",
@@ -22,7 +22,7 @@ SCENARIOS = {"startup", "disconnected", "offer_found", "step_picker", "approval"
              "environment_ready", "adb_missing", "account_picker", "account_picker_windows",
              "offer_error", "offer_running", "approval_3", "approval_4", "review_3", "review_4",
              "retry_3", "account_unverified", "approval_2", "direct_step_picker",
-             "pro_startup", "pro_review_all", "pro_review_exclude15", "pro_review_custom",
+             "pro_startup", "pro_prices", "pro_incomplete", "pro_offline",
              "ultra_review", "ultra_opened", "ultra_upgrade_review",
              "ultra_upgrade_ready", "ultra_upgrade_scanning", "ultra_upgrade_legacy_scanning",
              "ultra_upgrade_opening", "ultra_upgrade_opened", "ultra_upgrade_blocked"}
@@ -194,26 +194,18 @@ class PreviewApp(GoogleAITUI):
                 self.ultra_checkout_finished(True, LAUNCHED, "emulator-5554", "preview@example.invalid",
                                              "0" * 64, step, locks, ULTRA)
             return
-        if scenario.startswith("pro_review_"):
-            # Use the actual read-only modal with synthetic observations only.
+        if scenario in ("pro_prices", "pro_incomplete", "pro_offline"):
             self._show_group("pro")
-            self._set_pro_state("Review")
-            trials = [
-                {"product": "g1.2tb.ai.12months_eft", "label": "12 months"},
-                {"product": "g1.2tb.ai.15months_eft", "label": "15 months"},
-                {"product": "g1.2tb.ai.18months_eft", "label": "18 months"},
-            ]
-            screen = ProOfferReview(trials)
+            reports = {
+                "pro_prices": "SIMULATED prices\nPro trial · 18 months\nYouTube Premium Individual · 6 USD/month\nGoogle Home · 4 USD/month\nMonthly estimate · 10 USD",
+                "pro_incomplete": "SIMULATED prices\nIncomplete scan. Estimate withheld.",
+                "pro_offline": "SIMULATED scan\nFrida could not attach to Google One.",
+            }
+            if scenario == "pro_prices":
+                self.push_screen(ProOfferReview(reports[scenario], "SIMULATED"))
+            else:
+                self.push_screen(SetupNotice("Pro · Scan failed", reports[scenario]))
 
-            def configure():
-                mode = scenario.removeprefix("pro_review_")
-                screen.query_one("#pro_review_mode", Select).value = mode
-                if mode == "custom":
-                    screen.query_one("#pro_review_custom", SelectionList).deselect(1)
-                    screen.query_one("#pro_review_custom", SelectionList).deselect(2)
-
-            self.push_screen(screen)
-            screen.call_after_refresh(configure)
             return
         if scenario == "environment_ready":
             self._connection_polled(ConnectionStatus("connected", ("emulator-5554",)))

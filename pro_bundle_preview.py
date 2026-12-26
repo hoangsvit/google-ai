@@ -4,13 +4,11 @@ with Google One open. No checkout, account selection or subscription changes.
 import argparse
 from decimal import Decimal
 
+from sku_catalog import CATALOG
 from sku_check_core import render_result, sanitize_offers
 
-# Research candidates only. Never feed this list into Pro trial checkout.
-PRO = "g1.2tb.ai.18months_eft"
-HOME = "g1.home_premium"
-YOUTUBE = "g1.youtube_premium_individual_add_on"
-CANDIDATES = (PRO, HOME, YOUTUBE)
+CANDIDATES = CATALOG.pro_bundle
+PRO, HOME, YOUTUBE = CANDIDATES
 
 
 def estimate(result):
@@ -22,7 +20,7 @@ def estimate(result):
     selected = []
     for sku in CANDIDATES:
         matches = [r for r in rows if r["sku"] == sku and
-                   (r["offer_id"] == "eft-18months" if sku == PRO else not r["offer_id"])]
+                   (r["offer_id"] == CATALOG.pro_bundle_offer if sku == PRO else not r["offer_id"])]
         if len(matches) != 1:
             raise ValueError(f"Missing or ambiguous trial/base price for {sku}.")
         selected.append(matches[0]["phases"])
@@ -40,10 +38,55 @@ def estimate(result):
         phase = phases[-1]
         amount = int(phase["price_amount_micros"])
         if (phase["currency"] != currency or phase["billing_period"] != "P1M"
-                or phase["recurrence_mode"] != 1 or amount <= 0):
+                or phase["recurrence_mode"] != 1 or phase.get("billing_cycle_count") != 0
+                or amount <= 0):
             raise ValueError("Expected paid monthly renewals in one currency.")
         monthly.append(Decimal(amount) / 1_000_000)
     return currency, sum(monthly[1:]), sum(monthly)
+
+
+def preview_metadata(result):
+    """Keep only the queried products and validated phases across the CLI boundary."""
+    clean = sanitize_offers(result["items"], list(CANDIDATES),
+                            no_offer_skus=tuple(result.get("no_offer_skus", ())),
+                            truncated=bool(result.get("truncated")))
+    rejected = result.get("unusable_skus") or []
+    if rejected:
+        clean["unusable_skus"] = [sku for sku in CANDIDATES
+                                  if sku in rejected or sku in clean["unusable_skus"]]
+        clean["missing_skus"] = [sku for sku in clean["missing_skus"] if sku not in rejected]
+    return clean
+
+
+def format_preview(result, *, checkout_review=False):
+    """Build the same token-free, read-only comparison for CLI and dashboard."""
+    lines = ["Read only. Account, eligibility and bundle support unverified.",
+             "The Home product is not verified as Advanced."]
+    if result.get("status") != "observed":
+        return False, "\n".join(lines + [render_result({"status": result.get("status")})])
+    clean = preview_metadata(result)
+    labels = {PRO: "Pro trial", HOME: "Google Home", YOUTUBE: "YouTube Premium Individual"}
+    details = render_result(clean)
+    for sku, label in labels.items():
+        details = details.replace(f"SKU: {sku} ", f"\n{label}\nSKU: {sku} ")
+    if checkout_review:
+        lines[0] = "Google Play determines eligibility and whether these items can be combined."
+        details = details.split("Play account for additional SKU results:")[0].strip()
+        details = details.replace("SKU / PRODUCT / OFFER (PLAY ACCOUNT UNVERIFIED)", "Selected products and pricing phases")
+    lines.append(details)
+    if clean["truncated"] or clean["unusable_skus"]:
+        return False, "\n".join(lines + ["Incomplete scan. Estimate withheld."])
+    try:
+        currency, addons, renewal = estimate(clean)
+    except ValueError as exc:
+        return False, "\n".join(lines + [f"Estimate withheld: {exc}"])
+    lines[2:2] = [
+        "Estimate assuming both add-ons start immediately at base price and stay active.",
+        f"Estimated monthly add-ons during trial: {addons:f} {currency}",
+        f"Estimated 18-month total: {addons * 18:f} {currency}",
+        f"Monthly after trial at observed prices: {renewal:f} {currency}",
+    ]
+    return True, "\n".join(lines)
 
 
 def main(argv=None):
@@ -52,26 +95,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     from sku_check_runner import check_skus
 
-    print("READ ONLY | Home Advanced identity, account, eligibility and bundle support unverified.")
     result = check_skus(args.serial, list(CANDIDATES))
-    if result.get("status") != "observed":
-        print("No usable observation. Check that Google One is open on the selected device.")
-        return 1
-    clean = sanitize_offers(result["items"], list(CANDIDATES))
-    print(render_result(clean))
-    if result.get("truncated") or result.get("unusable_skus"):
-        print("Incomplete scan. Estimate withheld.")
-        return 1
-    try:
-        currency, addons, renewal = estimate(clean)
-    except ValueError as exc:
-        print(f"Estimate withheld: {exc}")
-        return 1
-    print("Estimate assuming both add-ons start immediately at base price and stay active.")
-    print(f"Today and each month during trial: {addons:f} {currency}")
-    print(f"18 months total: {addons * 18:f} {currency}")
-    print(f"Monthly after trial at observed prices: {renewal:f} {currency}")
-    return 0
+    available, report = format_preview(result)
+    print(report)
+    return 0 if available else 1
 
 
 if __name__ == "__main__":

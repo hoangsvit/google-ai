@@ -68,18 +68,15 @@ CASES = [
      ("Step 2 · Add Ultra", "Run this step", "Ultra Step 2 checks the existing 30 GB + Gmail Add-on bundle",
       "before checkout.")),
     ("27-pro-startup", "pro_startup", 110, 35,
-     ("Pro", "Scan and review Pro offers", "Run this step", "Pro · Ready", "Live Status")),
-    ("28-pro-review-all", "pro_review_all", 120, 42,
-     ("Offer Selection", "All Offers (Default)", "3 observed offer(s) shown.",
-      "Antigravity", "Google AI Pro", "15 months", "Continue", "Cancel")),
-    ("29-pro-review-exclude15", "pro_review_exclude15", 120, 42,
-     ("Exclude 15-Month Offer", "2 observed offer(s) shown.", "Google AI Pro",
-      "12 months", "18 months", "Continue", "Cancel")),
-    ("30-pro-review-custom", "pro_review_custom", 120, 42,
-     ("Custom Selection", "1 observed offer(s) shown.", "Google AI Pro", "Continue", "Cancel")),
-    ("31-pro-review-compact", "pro_review_all", 90, 20,
-     ("Offer Selection", "All Offers (Default)", "3 observed offer(s) shown.",
-      "Google AI Pro", "Continue", "Cancel")),
+     ("Pro", "Pro + YouTube + Home", "Run this step", "Pro · Ready", "Live Status")),
+    ("28-pro-prices", "pro_prices", 120, 42,
+     ("SIMULATED prices", "YouTube Premium Individual", "Google Home", "Continue", "Cancel")),
+    ("29-pro-incomplete", "pro_incomplete", 120, 42,
+     ("Incomplete scan. Estimate withheld.", "Got it")),
+    ("30-pro-offline", "pro_offline", 120, 42,
+     ("Frida could not attach to Google One.", "Got it")),
+    ("31-pro-review-compact", "pro_prices", 90, 20,
+     ("SIMULATED prices", "Pro trial", "Continue", "Cancel")),
     ("33-ultra-review", "ultra_review", 120, 42,
      ("Review Ultra checkout (paid)", "Refunds are not guaranteed", "Pro free trials in this checkout (3",
       "Google AI Pro: 2 months", "g1.play.2tb.ai.student", "g1.ai.2tb.12months_eft",
@@ -112,12 +109,6 @@ CASES = [
 def _in_order(visible, labels):
     positions = [visible.find(label) for label in labels]
     return all(p >= 0 for p in positions) and positions == sorted(positions)
-
-
-def _has_offer_row(visible, period, plan):
-    # Match the rendered Rich table row, not the Custom Selection list.
-    pattern = rf"│\s*\d+\s*│\s*{re.escape(period)}\s*│\s*{re.escape(plan)}\s*│"
-    return any(re.search(pattern, line) for line in visible.splitlines())
 
 
 def main():
@@ -177,8 +168,6 @@ def main():
                             matches = matches and "5. Optional" not in visible
                         if scenario == "pro_startup":
                             matches = matches and "Review offers" not in visible
-                        if scenario == "pro_review_exclude15":
-                            matches = matches and not _has_offer_row(visible, "15 months", "Google AI Pro")
                         if scenario == "ultra_review":
                             # Archive rules: paid-first 6-month product skipped, second
                             # Ultra offer ignored, equal durations kept in Play order.
@@ -186,13 +175,7 @@ def main():
                             matches = matches and _in_order(visible, (
                                 "Ultra 30 TB:", "Google AI Pro: 2 months",
                                 "g1.play.2tb.ai.student", "g1.ai.2tb.12months_eft"))
-                        if scenario == "pro_review_custom":
-                            matches = matches and _has_offer_row(visible, "12 months", "Google AI Pro")
-                            matches = matches and not _has_offer_row(visible, "15 months", "Google AI Pro")
-                            matches = matches and not _has_offer_row(visible, "18 months", "Google AI Pro")
-                        if name == "31-pro-review-compact":
-                            matches = matches and _has_offer_row(visible, "12 months", "Google AI Pro")
-                        if scenario.startswith("pro_review_") or scenario.startswith("ultra_upgrade_"):
+                        if scenario.startswith("ultra_upgrade_"):
                             matches = matches and "g1." not in visible
                         if scenario == "ultra_upgrade_opening":
                             matches = matches and "Stop scan" not in visible

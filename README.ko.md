@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 한국어
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -155,22 +155,24 @@ Windows에서 **Check Device & Offers**를 실행하면 ADB를 찾고, 필요한
 
 ### 플랜 선택: Ultra와 Pro
 
-대시보드에는 **Settings**, **Ultra**, **Pro** 탭이 있습니다. **Ultra**의 기본 화면은 드롭다운(`Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`)과 **Run this step**을 이용한 원샷 묶음 결제를 제공하며, **Legacy steps  +**를 펼치면 기존의 보호된 3단계 Plan A 흐름을 사용할 수 있습니다([Ultra 원샷 묶음 결제 안내](docs/ultra-bundle-checkout.md)). **Pro** 탭(**Scan and review Pro offers**)은 `$0` Pro 체험 혜택을 스캔해 선택 화면을 표시하며, Continue는 Android 결제 화면 열기를 요청하지만 성공은 보장되지 않습니다.
+대시보드에는 **Settings**, **Ultra**, **Pro** 탭이 있습니다. **Ultra**의 기본 화면은 드롭다운(`Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`)과 **Run this step**을 이용한 원샷 묶음 결제를 제공하며, **Legacy steps  +**를 펼치면 기존의 보호된 3단계 Plan A 흐름을 사용할 수 있습니다([Ultra 원샷 묶음 결제 안내](docs/ultra-bundle-checkout.md)).
+
+**Pro** 탭에서 **Run this step**를 선택하면 결제 화면을 열지 않고 가격을 비교할 수 있습니다. 예상 금액은 Pro 18개월 무료 체험과 월 단위 부가 서비스 두 가지를 가정해 계산합니다. Home이 Advanced 등급인지, 혜택 대상인지, 여러 혜택을 함께 이용할 수 있는지는 확인되지 않습니다. 세 항목을 확인하세요. **Continue**를 누르면 혜택을 다시 확인하고 Google Play에 통합 결제 화면을 요청합니다. 두 부가 서비스 모두 오늘 청구될 수 있습니다. 계정, 총액, 갱신일을 확인한 후 직접 **Subscribe**를 누르세요.
 
 **Legacy steps  +** (Initial → Add Ultra → Strip base)에서 **Run this step**을 누르면 선택한 단계가 실행됩니다. 안내 모드로 시작하면 같은 버튼에 **Start sequence**가 표시됩니다. 이후 유료 단계마다 별도 승인이 필요합니다.
 
 > [!WARNING]
 > **Antigravity 호환성 경고:** 15개월 Pro 체험판(`g1.2tb.ai.15months_eft`)에서 고급 Antigravity 모델 접근이 제한될 수 있다는 커뮤니티 보고가 있습니다. Google은 이 SKU의 특정 제한을 확인하지 않았습니다. 다른 체험판도 호환성이 보장되지 않으므로 Google 공식 서비스에서 혜택을 확인하세요.
 
-**Ultra**(기본 원샷 흐름)에서 `Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`를 선택하고 **Run this step**을 누르면 활성 Google Play 계정을 확인한 뒤 17개의 Pro 체험 후보와 선택한 Ultra SKU(15개월·18개월 제외)를 조회합니다. 첫 단계 `$0` 체험은 기간이 짧은 순으로 정렬되고 유료 월간 Ultra가 마지막에 추가되어 검토 대화상자에 표시되며, **Continue**를 누르면 단일 Google Play 결제 화면이 열립니다(버튼은 **Opening...** 표시). **Pro**에서는 **Scan and review Pro offers** 옆의 **Run this step**을 선택해 검색한 뒤 **All Offers**(기본값), **Exclude 15-Month Offer**, 또는 **Custom Selection**을 선택하세요. 필터는 검토할 항목을 변경합니다. 선택 동작은 오프라인 테스트에서 검증되었으며 실제 Android 결제는 검증되지 않았습니다. 표시된 혜택이 자격을 보장하지 않습니다. **Continue**에서 공식 서비스의 자격에 맞는 혜택을 확인하고 구독하세요.
+**Ultra**(기본 원샷 흐름)에서 `Google AI Ultra · 30 TB` 또는 `Google AI Ultra · 20 TB`를 선택하고 **Run this step**을 누르면 활성 Google Play 계정을 확인한 뒤 17개의 Pro 체험 후보와 선택한 Ultra SKU(15개월·18개월 제외)를 조회합니다. 첫 단계 `$0` 체험은 기간이 짧은 순으로 정렬되고 유료 월간 Ultra가 마지막에 추가되어 검토 대화상자에 표시되며, **Continue**를 누르면 단일 Google Play 결제 화면이 열립니다(버튼은 **Opening...** 표시).
 
-상태는 **Ready**에서 **Scanning**, **Review**로 바뀝니다. Continue는 Android에서 결제 화면 열기를 요청하지만 성공을 보장하지 않습니다. 검색 또는 결제 시작 실패 시 **Failed**, 성공했지만 혜택이 없으면 **Completed**가 표시됩니다. Cancel 또는 Esc를 누르면 취소하고 **Ready**로 돌아가며 결제는 시작되지 않습니다. 선택 항목이 없으면 Continue가 비활성화됩니다. Completed는 검색에 성공했지만 혜택이 없거나 결제 화면이 열렸다고 보고된 경우를 뜻합니다. 어느 경우도 구독 활성화를 확인하지 않습니다. 결과가 불명확하면 재시도 전에 Google Play를 확인하세요.
+Cancel 또는 Esc로 검토 화면을 닫을 수 있습니다. 결제 화면이 열려도 구독 활성화가 확인된 것은 아닙니다.
 
 | | **Ultra** | **Pro** |
 |---|---|---|
 | 필요한 금액 | Google Play에서 현지 Ultra 월 요금과 오늘 청구될 금액을 확인하세요. 환불은 보장되지 않습니다. | 가격과 카드 확인 요건은 Google이 결정합니다. 공식 결제 화면을 확인하세요 |
-| 결제 전 | 결제마다 항목·금액·경고가 포함된 별도 승인 대화상자 표시 | 검색 결과와 Continue 및 Cancel을 표시; Android의 Google One과 Google Pay가 종료될 수 있습니다 |
-| 최종 확인 | Google Play에서 직접 확인합니다 | Continue는 Android 결제 화면 열기를 요청합니다. 확인 전에 실제 조건을 검토하세요. 도구는 구독을 자동으로 확인하지 않습니다 |
+| 결제 전 | 결제마다 항목·금액·경고가 포함된 별도 승인 대화상자 표시 | Google AI Pro + YouTube Premium Individual + Google Home |
+| 최종 확인 | Google Play에서 직접 확인합니다 | 세 항목을 확인하세요. **Continue**를 누르면 혜택을 다시 확인하고 Google Play에 통합 결제 화면을 요청합니다. 두 부가 서비스 모두 오늘 청구될 수 있습니다. 계정, 총액, 갱신일을 확인한 후 직접 **Subscribe**를 누르세요. |
 | 계정 | 활성 Play 계정을 읽습니다; Plan A Step 3–4는 일치하는 이전 구매 내역 필요 | 자격은 Google이 결정합니다 |
 | 갱신 | Google Play 정책에 따릅니다 | Google One / Google Play에서 조건을 확인하세요 |
 | 결과 | Google Play에서 확인하세요 | Google One 또는 Google Play 구독에서 확인하세요. 자격은 보장되지 않습니다 |

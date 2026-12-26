@@ -10,6 +10,12 @@ The **Ultra** progress row highlights the running step. Ultra Steps **1–3** in
 
 Choose **Play subscriptions** at the top of the dashboard to open Google Play subscriptions in your browser.
 
+### Compare Pro, YouTube and Home prices
+
+In **Pro**, select **Run this step** next to **Pro + YouTube + Home**. The scan checks the selected Android device and Play account. It can close Google One and Google Pay during setup. **Stop scan** cancels the query. Cancel or Esc leaves the review without checkout.
+
+The review requires one free 18-month Pro phase and monthly renewals for Pro, Google Home and YouTube Premium Individual in one currency. The Home tier is unverified. Both add-ons may be charged today. **Continue** rechecks the exact products, offers, prices and billing periods before requesting one Google Play checkout. If anything changes, scan again. Check each item, the account, amount due and renewal dates before you personally tap **Subscribe**. Google Play can reject the request. Verify activation in Play subscriptions.
+
 ### Start with Check Device & Offers
 
 While idle, the dashboard checks existing ADB connections roughly every five seconds. If Android is not connected, it shows a dismissible notice and checks again; connecting does not by itself unlock paid steps. Monitoring pauses during stages and other dialogs. It only reads `adb devices` (which can start the local ADB server); it does not scan ports, connect devices, or install ADB in the background.
@@ -22,7 +28,7 @@ While idle, the dashboard checks existing ADB connections roughly every five sec
 
 In **Legacy steps  +**, **Run this step** runs the selected step. When the dashboard starts in guided mode, the same button reads **Start sequence**. Each subsequent paid step requires separate approval.
 
-In **Pro**, select **Run this step** beside **Scan and review Pro offers** to check zero-price first phases on the active Google Play account and open the offer review dialog (`All Offers (Default)`, `Exclude 15-Month Offer`, or `Custom Selection`); **Continue** can open one Google Play checkout and requires its own approval. See the [Pro guide](PRO-TRIALS.md).
+See the [Pro guide](PRO-TRIALS.md) for the price comparison and checkout safeguards.
 
 On Windows, Step 1 is optional for Plan A. Use it to view monthly plans for 30 GB, Gmail add-on and Ultra. After confirming a change in Google Play, use **Check subscription** to check the result.
 

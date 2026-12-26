@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — 简体中文
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 9c44f529b6964948501d1bd0aede4ecf4a7191a8 -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -155,22 +155,24 @@ sh run-linux.sh
 
 ### 选择方案：Ultra 还是 Pro
 
-界面包含 **Settings**、**Ultra** 和 **Pro** 三个标签页。默认情况下，**Ultra** 使用下拉框（`Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`）与 **Run this step** 执行一次性组合扫描和付费结账，而点击 **Legacy steps  +** 可展开原有的三步 Plan A 受控流程（参阅 [Ultra 组合结账说明](docs/ultra-bundle-checkout.md)）。**Pro** 标签页（**Scan and review Pro offers**）扫描零元 Pro 试用优惠并展示筛选控件；Continue 会请求在 Android 上打开结账，但不保证成功。
+界面包含 **Settings**、**Ultra** 和 **Pro** 三个标签页。默认情况下，**Ultra** 使用下拉框（`Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`）与 **Run this step** 执行一次性组合扫描和付费结账，而点击 **Legacy steps  +** 可展开原有的三步 Plan A 受控流程（参阅 [Ultra 组合结账说明](docs/ultra-bundle-checkout.md)）。
+
+在 **Pro** 选项卡中，选择 **Run this step** 即可比较价格，无需打开付款页面。估算假设 Pro 试用期为 18 个月，另有两项按月付费的附加服务。此功能无法确认 Home 是否为 Advanced 版、你是否符合优惠条件或这些优惠能否叠加。 请核对全部三项产品。选择 **Continue** 后，工具会重新检查优惠并请求 Google Play 打开统一付款页面。两项附加服务都可能在今天收费。请核对账号、总额和续费日期后再自行点击 **Subscribe**。
 
 在 **Legacy steps  +** (Initial → Add Ultra → Strip base) 中，**Run this step** 用于运行所选步骤。以引导模式启动时，同一个按钮会显示为 **Start sequence**。后续每个付费步骤仍需单独确认。
 
 > [!WARNING]
 > **Antigravity 兼容性警告：** 社区报告称，15 个月 Pro 试用（`g1.2tb.ai.15months_eft`）可能限制高级 Antigravity 模型的访问。Google 尚未确认此 SKU 存在特定限制。其他试用也不保证兼容，请通过 Google 官方服务核实权益。
 
-在 **Ultra**（默认一次性组合流程）中选择 `Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`，点击 **Run this step** 会校验当前激活的 Google Play 账号并查询 17 个 Pro 试用候选及所选 Ultra SKU（排除 15 个月和 18 个月试用）。首期 `$0` 试用按时长由短到长排序，末尾附上按月付费的 Ultra 方案，确认后再打开一次 Google Play 结账（按钮显示 **Opening...**）。在 **Pro** 中点击 **Scan and review Pro offers** 旁的 **Run this step** 扫描优惠，然后选择 **All Offers**（默认）、**Exclude 15-Month Offer** 或 **Custom Selection**。筛选会改变查看选择。选择行为已通过离线测试，尚未在真实 Android 设备上验证结账。显示优惠不代表符合资格。通过 **Continue** 在官方服务中查看并订阅符合资格的优惠。
+在 **Ultra**（默认一次性组合流程）中选择 `Google AI Ultra · 30 TB` 或 `Google AI Ultra · 20 TB`，点击 **Run this step** 会校验当前激活的 Google Play 账号并查询 17 个 Pro 试用候选及所选 Ultra SKU（排除 15 个月和 18 个月试用）。首期 `$0` 试用按时长由短到长排序，末尾附上按月付费的 Ultra 方案，确认后再打开一次 Google Play 结账（按钮显示 **Opening...**）。
 
-状态从 **Ready** 变为 **Scanning**，然后是 **Review**。Continue 会请求在 Android 上打开结账页面，但不保证成功。扫描或打开结账失败显示 **Failed**；Pro 扫描成功但无优惠时显示 **Completed**。按 Cancel 或 Esc 取消并返回 **Ready**，不会开始结账。未选择任何优惠时 Continue 不可用。Completed 表示 Pro 扫描成功但无优惠，或系统报告已打开结账页面。两者均不表示订阅已激活。结果未知时，请先检查 Google Play 再重试。
+选择 Cancel 或按 Esc 退出预览。打开付款页面并不表示订阅已生效。
 
 | | **Ultra** | **Pro** |
 |---|---|---|
 | 所需资金 | Google Play 会显示 Ultra 在当地的月费和当天应付金额。退款没有保证。 | 价格和银行卡验证要求由 Google 决定，请查看官方结账页面 |
-| 结账之前 | 每次打开结账都需要单独确认（列出项目、价格和警告） | 显示优惠以及 Continue 和 Cancel；Android 上的 Google One 和 Google Pay 可能被关闭 |
-| 最终确认 | 由你在 Google Play 中确认 | Continue 请求在 Android 上打开结账；确认前请检查实际条款。工具不会自动确认订阅 |
+| 结账之前 | 每次打开结账都需要单独确认（列出项目、价格和警告） | Google AI Pro + YouTube Premium Individual + Google Home |
+| 最终确认 | 由你在 Google Play 中确认 | 请核对全部三项产品。选择 **Continue** 后，工具会重新检查优惠并请求 Google Play 打开统一付款页面。两项附加服务都可能在今天收费。请核对账号、总额和续费日期后再自行点击 **Subscribe**。 |
 | 账号 | 读取当前激活的 Play 账号；Plan A 第 3–4 步需要匹配的已有购买记录 | 资格由 Google 决定 |
 | 续费 | 以 Google Play 为准 | 在 Google One / Google Play 查看条款 |
 | 结果 | 请在 Google Play 中核实 | 在 Google One 或 Google Play 订阅中核实；不保证符合资格 |

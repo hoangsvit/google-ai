@@ -14,6 +14,8 @@ from unittest.mock import MagicMock, patch
 from textual.widgets import Button, Static
 
 import pro_trial_stack as stack
+import pro_bundle_checkout as bundle
+from pro_bundle_preview import CANDIDATES
 from tui import GoogleAITUI, ProOfferReview
 from tui_core import parse_pro_stack_scan, pro_stack_approval_message, filter_pro_offer_review
 
@@ -385,10 +387,94 @@ class ParsingTests(unittest.TestCase):
         self.assertIn("compatibility is not guaranteed", text)
 
 
-SCAN_OK = SimpleNamespace(returncode=0, stdout="EPLUS_PRO_STACK:" + json.dumps([
-    {"product": "g1.play.2tb.ai", "offer": "o", "months": 3.0, "label": "3 months"},
-    {"product": "g1.2tb.ai.6months_eft", "offer": "o", "months": 6.0, "label": "6 months"}]))
+def bundle_rows():
+    def phase(price):
+        return dict(micros=str(price * 1000000), period="P1M" if price else "P18M",
+                    cycles=0 if price else 1, recurrence_mode=1 if price else 2, currency="JPY")
+    return [dict(product=sku, id="eft-18months" if i == 0 else "null", base_plan="monthly",
+                 is_base_plan=i != 0, token=f"private-{i}", phases=([phase(0)] if i == 0 else []) + [phase(price)])
+            for i, (sku, price) in enumerate(zip(CANDIDATES, (3000, 1000, 640)))]
+
+
+QUOTE = bundle.select_bundle(bundle_rows())[0]
+SCAN_OK = SimpleNamespace(returncode=0, stdout=stack.SCAN_MARKER + json.dumps(QUOTE))
 LAUNCH_OK = SimpleNamespace(returncode=0, stdout="EPLUS_PRO_STACK_LAUNCHED\nCheckout opened")
+
+
+class PaidBundleTests(unittest.TestCase):
+    def invoke(self, bridge, approved=None, account=ACCOUNT, serial=SERIAL):
+        with redirect_stdout(io.StringIO()) as output:
+            status = bundle.run(serial, account, approved=approved, bridge_factory=lambda *_: bridge)
+        self.assertNotIn("private-", output.getvalue())
+        self.assertNotIn(account, output.getvalue())
+        return status, output.getvalue()
+
+    def bridge(self):
+        bridge = FakeBridge(bundle_rows())
+        bridge.query_purchases = lambda: []
+        return bridge
+
+    def test_one_checkout_only_after_approval_with_fresh_offers(self):
+        bridge = self.bridge()
+        status, output = self.invoke(bridge)
+        self.assertEqual(status, 0)
+        self.assertEqual(bridge.launched, [])
+        digest = bundle.approval(bundle.parse_review(output), SERIAL, ACCOUNT)
+        bridge.rows[0]["token"] = "private-fresh"
+        status, output = self.invoke(bridge, digest)
+        self.assertEqual(status, 0)
+        self.assertIn(stack.LAUNCHED_MARKER, output)
+        self.assertEqual(bridge.queried, [list(CANDIDATES)] * 2)
+        self.assertEqual(len(bridge.launched), 1)
+        message = bridge.launched[0]
+        self.assertEqual(message["expectedProducts"], list(CANDIDATES))
+        self.assertEqual(message["items"][0]["offerToken"], "private-fresh")
+        self.assertFalse(message["oldToken"])
+
+    def test_reject_changed_identity_terms_or_incomplete_query(self):
+        digest = bundle.approval(QUOTE, SERIAL, ACCOUNT)
+        for change in (
+            lambda b: b.rows.pop(),
+            lambda b: b.rows.append(b.rows[1]),
+            lambda b: b.rows[0].update(id="different"),
+            lambda b: b.rows[1].update(base_plan="another"),
+            lambda b: b.rows[1].update(base_plan="null"),
+            lambda b: b.rows[1].update(token=""),
+            lambda b: b.rows[1].update(is_base_plan=False),
+            lambda b: b.rows[2]["phases"][0].update(micros="9999999"),
+            lambda b: b.rows[0]["phases"][0].update(micros="1"),
+            lambda b: b.rows[2]["phases"][0].update(period="P1Y"),
+            lambda b: setattr(b, "query_incomplete", True),
+            lambda b: setattr(b, "query_purchases", lambda: [{"products": [CANDIDATES[1]], "purchaseState": 2}]),
+        ):
+            bridge = self.bridge()
+            change(bridge)
+            self.assertNotEqual(self.invoke(bridge, digest)[0], 0)
+            self.assertFalse(bridge.launched)
+        for args in ({"account": "other@example.com"}, {"serial": "another"}):
+            bridge = self.bridge()
+            self.assertIn(stack.CHANGED_MARKER, self.invoke(bridge, digest, **args)[1])
+            self.assertFalse(bridge.launched)
+
+    def test_billing_refusal_does_not_retry_or_claim_success(self):
+        bridge = self.bridge()
+        bridge.launch_result = {"code": 5}
+        status, output = self.invoke(bridge, bundle.approval(QUOTE, SERIAL, ACCOUNT))
+        self.assertNotEqual(status, 0)
+        self.assertNotIn(stack.LAUNCHED_MARKER, output)
+        self.assertEqual(len(bridge.launched), 1)
+
+    def test_missing_home_never_falls_back_to_two_products(self):
+        bridge = self.bridge()
+        bridge.rows.pop(1)
+        bridge.query_incomplete = True
+        for approved in (None, bundle.approval(QUOTE, SERIAL, ACCOUNT)):
+            status, output = self.invoke(bridge, approved)
+            self.assertNotEqual(status, 0)
+            self.assertIn("Google Home: no matching offer returned", output)
+            self.assertIn(stack.NOT_OPENED_MARKER, output)
+            self.assertNotIn(stack.SCAN_MARKER, output)
+            self.assertFalse(bridge.launched)
 
 
 class DefaultTabTests(unittest.IsolatedAsyncioTestCase):
@@ -459,176 +545,39 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
         app._selected_account = account
         return app
 
-    async def test_run_step_opens_review_with_default_all_and_no_checkout(self):
-        from textual.widgets import Select, SelectionList
-        with tempfile.TemporaryDirectory() as directory:
-            app = self.make_app(directory)
-            with (
-                patch.object(app, "_checkout_device", return_value=SERIAL),
-                patch.object(app, "_poll_connection"),
-                patch("tui.run_child", side_effect=[SCAN_OK, LAUNCH_OK]) as run,
-            ):
-                async with app.run_test(size=(110, 35)) as pilot:
-                    await pilot.click("#tab_pro")
-                    await press(app, pilot, "#stack_pro_step")
-                    await settle(app, pilot, lambda: approval_open(app))
-                    self.assertEqual(1, run.call_count)
-                    self.assertIn("--scan", run.call_args.args[0])
-                    self.assertIsInstance(app.screen, ProOfferReview)
-                    mode = app.screen.query_one("#pro_review_mode", Select)
-                    choices = app.screen.query_one("#pro_review_custom", SelectionList)
-                    self.assertEqual("all", mode.value)
-                    self.assertIn("Review", str(app.query_one("#stage_pro", Static).render()))
-                    self.assertFalse(choices.display)
-                    mode.value = "exclude15"
-                    await pilot.pause()
-                    self.assertFalse(choices.display)
-                    mode.value = "custom"
-                    await pilot.pause()
-                    self.assertTrue(choices.display)
-                    choices.deselect(1)
-                    await pilot.pause()
-                    self.assertIn("1 observed offer(s) shown.", str(app.screen.query_one("#pro_review_count", Static).render()))
-                    self.assertNotIn("6 months", str(app.screen.query_one("#pro_review_rows", Static).render()))
-                    choices.deselect(0)
-                    await pilot.pause()
-                    self.assertIn("No offers selected.", str(app.screen.query_one("#pro_review_rows", Static).render()))
-                    button = app.screen.query_one("#pro_review_continue", Button)
-                    self.assertTrue(button.disabled)
-                    self.assertEqual(1, run.call_count)
-                    choices.select(0)
-                    await pilot.pause()
-                    self.assertFalse(button.disabled)
-                    await press(app, pilot, "#pro_review_continue")
-                    await settle(app, pilot, lambda: run.call_count == 2 and not approval_open(app))
-                    launch_cmd = run.call_args_list[1].args[0]
-                    self.assertIn("--launch", launch_cmd)
-                    self.assertIn("--approved", launch_cmd)
-                    self.assertIn("g1.play.2tb.ai", launch_cmd[launch_cmd.index("--approved") + 1])
-                    self.assertFalse(app.busy)
-                    self.assertFalse(app.query_one("#stack_pro_step", Button).disabled)
-                    self.assertIn("Completed", str(app.query_one("#stage_pro", Static).render()))
-                    self.assertIn("Checkout opened on Android", str(app.query_one("#state", Static).render()))
-
-    async def test_review_warning_follows_visible_offers(self):
-        from textual.widgets import Select
-        from tui_core import PRO_15_MONTH_PRODUCT
-        with tempfile.TemporaryDirectory() as directory:
-            app = self.make_app(directory)
-            with patch.object(app, "_poll_connection"):
-                async with app.run_test(size=(90, 20)) as pilot:
-                    app.push_screen(ProOfferReview([
-                        {"product": PRO_15_MONTH_PRODUCT, "label": "15 months"},
-                        {"product": "example.other", "label": "Other offer"},
-                    ], partial=True))
-                    await pilot.pause()
-                    warning = app.screen.query_one("#pro_review_warning", Static)
-                    mode = app.screen.query_one("#pro_review_mode", Select)
-                    self.assertIn("Community reports", str(warning.render()))
-                    self.assertIn("not confirmed by Google", str(warning.render()))
-                    mode.value = "exclude15"
-                    await pilot.pause()
-                    self.assertIn("All Offers includes only offers observed", str(warning.render()))
-                    self.assertNotIn("Community reports", str(warning.render()))
-                    self.assertIn("compatibility is not guaranteed", str(warning.render()))
-                    mode.value = "all"
-                    await pilot.pause()
-                    self.assertIn("Community reports", str(warning.render()))
-
-    async def test_active_play_offers_are_skipped_by_default_and_bulk_buttons_work(self):
-        from textual.widgets import Select, SelectionList
-        with tempfile.TemporaryDirectory() as directory:
-            app = self.make_app(directory)
-            with patch.object(app, "_poll_connection"):
-                async with app.run_test(size=(110, 35)) as pilot:
-                    app.push_screen(ProOfferReview([
-                        {"product": "g1.play.2tb.ai", "label": "3 months", "active": True},
-                        {"product": "g1.2tb.ai.6months_eft", "label": "6 months"},
-                    ]))
-                    await pilot.pause()
-                    self.assertIn("1 observed offer(s) shown. (1 active in Play skipped)",
-                                  str(app.screen.query_one("#pro_review_count", Static).render()))
-                    table_text = str(app.screen.query_one("#pro_review_rows", Static).render())
-                    self.assertIn("Plan", table_text)
-                    self.assertIn("Google AI Pro", table_text)
-                    self.assertIn("6 months", table_text)
-                    self.assertNotIn("g1.2tb.ai.6months_eft", table_text)
-                    self.assertFalse(app.screen.query_one("#pro_review_bulk").display)
-                    mode = app.screen.query_one("#pro_review_mode", Select)
-                    mode.value = "custom"
-                    await pilot.pause()
-                    self.assertTrue(app.screen.query_one("#pro_review_bulk").display)
-                    choices = app.screen.query_one("#pro_review_custom", SelectionList)
-                    self.assertEqual([1], choices.selected)
-                    self.assertIn("1 of 2 selected",
-                                  str(app.screen.query_one("#pro_review_count", Static).render()))
-                    await press(app, pilot, "#pro_review_clear")
-                    self.assertEqual([], choices.selected)
-                    self.assertTrue(app.screen.query_one("#pro_review_continue", Button).disabled)
-                    self.assertIn("0 of 2 selected",
-                                  str(app.screen.query_one("#pro_review_count", Static).render()))
-                    await press(app, pilot, "#pro_review_select_all")
-                    self.assertEqual([0, 1], choices.selected)
-                    self.assertFalse(app.screen.query_one("#pro_review_continue", Button).disabled)
-
-    async def test_offer_table_fits_compact_and_standard_widths_without_wrapping(self):
-        rows = [
-            {"product": f"g1.2tb.ai.{i}months_eft", "label": f"{i} months", "offer": f"eft-{i}months"}
-            for i in range(2, 10)
-        ] + [
-            {"product": "g1.gemini.2tb.12months_eft", "label": "12 months (1 year)", "offer": "eft-12months"},
-            {"product": "g1.2tb.ai.15months_eft", "label": "15 months", "offer": "eft-15months"},
-        ]
-        for size in ((90, 20), (110, 35)):
-            with tempfile.TemporaryDirectory() as directory:
-                app = self.make_app(directory)
-                with patch.object(app, "_poll_connection"):
-                    async with app.run_test(size=size) as pilot:
-                        app.push_screen(ProOfferReview(rows, partial=True))
-                        await pilot.pause()
-                        rows_widget = app.screen.query_one("#pro_review_rows", Static)
-                        table_text = str(rows_widget.render())
-                        lines = table_text.splitlines()
-                        self.assertGreater(len(lines), 4)
-                        self.assertLessEqual(max(len(line) for line in lines), rows_widget.region.size.width)
-                        self.assertEqual(len(lines), rows_widget.region.size.height)
-                        self.assertIn("Google AI Pro", table_text)
-                        self.assertNotIn("g1.gemini.2tb.12months_eft", table_text)
-                        self.assertIn("12 months (1 year)", table_text)
-                        self.assertIn("15m warn", table_text)
-                        if size == (90, 20):
-                            self.assertGreaterEqual(app.screen.query_one("#pro_review_scroll").region.size.height, 5)
-
-    async def test_duplicate_plan_labels_keep_sku_identity_across_filters(self):
-        from sku_catalog import CATALOG
-        from textual.widgets import Select, SelectionList
-        first, second = CATALOG.pro_trial_products[:2]
-        rows = [
-            {"product": first, "label": "12 months", "offer": "fixture-a"},
-            {"product": second, "label": "12 months", "offer": "fixture-b"},
-        ]
+    async def test_review_exact_bundle_then_launch_only_after_continue(self):
         for size in ((90, 20), (110, 35)):
             with self.subTest(size=size), tempfile.TemporaryDirectory() as directory:
                 app = self.make_app(directory)
-                selected = []
-                with patch.object(app, "_poll_connection"):
+                with (patch.object(app, "_checkout_device", return_value=SERIAL),
+                      patch.object(app, "_poll_connection"),
+                      patch("tui.run_child", side_effect=[SCAN_OK, LAUNCH_OK]) as run):
                     async with app.run_test(size=size) as pilot:
-                        screen = ProOfferReview(rows)
-                        app.push_screen(screen, selected.append)
-                        await pilot.pause()
-                        table = str(screen.query_one("#pro_review_rows", Static).render())
-                        self.assertIn(first, table)
-                        self.assertIn(second, table)
-                        screen.query_one("#pro_review_mode", Select).value = "custom"
-                        await pilot.pause()
-                        screen.query_one("#pro_review_custom", SelectionList).deselect(0)
-                        await pilot.pause()
-                        table = str(screen.query_one("#pro_review_rows", Static).render())
-                        self.assertNotIn(first, table)
-                        self.assertIn(second, table)
-                        await pilot.click("#pro_review_continue")
-                        await pilot.pause()
-                        self.assertEqual(selected, [[second]])
+                        await pilot.click("#tab_pro")
+                        await pilot.press("r")
+                        await settle(app, pilot, lambda: approval_open(app))
+                        cmd = run.call_args.args[0]
+                        self.assertTrue(cmd[1].endswith("pro_bundle_checkout.py"))
+                        self.assertIn("--scan", cmd)
+                        self.assertNotIn("--launch", cmd)
+                        self.assertIn("Review", str(app.query_one("#stage_pro", Static).render()))
+                        report = app.screen.report
+                        for value in (*CANDIDATES, "1640 JPY", "4640 JPY", "eft-18months", "monthly"):
+                            self.assertIn(value, report)
+                        self.assertNotIn(ACCOUNT, app.screen.profile)
+                        self.assertNotIn("private-", report)
+                        self.assertLessEqual(app.screen.query_one("#pro_review_continue").region.bottom, size[1])
+                        if size[1] == 20:
+                            self.assertGreater(app.screen.query_one("#pro_review_scroll").max_scroll_y, 0)
+                        await pilot.press("r")
+                        run.assert_called_once()
+                        self.assertTrue(await pilot.click("#pro_review_continue"))
+                        await settle(app, pilot, lambda: run.call_count == 2 and idle(app))
+                        launch = run.call_args.args[0]
+                        self.assertIn("--launch", launch)
+                        self.assertEqual(launch[launch.index("--approved")+1], bundle.approval(QUOTE, SERIAL, ACCOUNT))
+                        self.assertNotIn("private-", str(launch))
+                        self.assertIn("Checkout opened on Android", str(app.query_one("#state", Static).render()))
 
     async def test_profile_callback_does_not_leave_stale_scanning_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -813,7 +762,7 @@ class StackDashboardTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIsInstance(app.screen, ProOfferReview)
                     self.assertEqual(1, run.call_count)
                     self.assertFalse(app.busy)
-                    self.assertIn("Completed", str(app.query_one("#stage_pro", Static).render()))
+                    self.assertIn("Failed", str(app.query_one("#stage_pro", Static).render()))
 
     async def test_scan_failure_releases_controls(self):
         with tempfile.TemporaryDirectory() as directory:
