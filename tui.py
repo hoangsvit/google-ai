@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import io
 import json
 import os
 import signal
@@ -21,24 +20,22 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-from rich import box
-from rich.console import Console
 from rich.markup import escape
-from rich.table import Table
-from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Link, RichLog, Select, SelectionList, Static
+from textual.widgets import Button, Input, Link, RichLog, Select, Static
 
+from pro_bundle_checkout import approval as bundle_approval, parse_review
+from pro_bundle_preview import format_preview
 from offer_discovery import parse_step1, offer_details
 from sku_catalog import adaptive_plan_labels, display_plan_name
 from tui_core import STAGES, Outcome, UpdateStatus, check_toolkit_update, toolkit_build, \
     command_for_step, mask_email, account_picker_options, redact_diagnostic, \
     needs_setup, outcome_for_stage, read_fresh_report, cli_issue_outcome, \
     readable_issue_line, report_summary, safe_launch_diagnostic, validate_step, \
-    offer_list_state, pro_scan_is_partial, parse_pro_stack_scan, filter_pro_offer_review, PRO_15_MONTH_PRODUCT, \
+    offer_list_state, \
     PRO_STACK_SCAN_MARKER, PRO_STACK_LAUNCHED_MARKER, PRO_STACK_CHANGED_MARKER, PRO_STACK_NOT_OPENED_MARKER
 from device_diagnostics import (
     ConnectionDiagnosis, ConnectionStatus, inspect_connection, locate_adb, open_google_one_listing, poll_connection,
@@ -181,182 +178,47 @@ class Approval(ModalScreen[bool]):
         self.dismiss(event.button.id == "approve")
 
 
-class ProOfferReview(ModalScreen[list[str] | None]):
-    """Review observed offers and handle Continue or Cancel."""
-
+class ProOfferReview(ModalScreen[bool]):
+    """One all-or-nothing review. Only Continue approves the reviewed quote."""
     BINDINGS = [("escape", "cancel_review", "Cancel")]
-
     CSS = """
     ProOfferReview { align: center middle; background: #070d19 75%; }
-    #pro_review_card { width: 96; max-width: 98%; height: 100%; max-height: 31;
-                       padding: 0 1; border: round #4c7da4; background: #142236; }
-    #pro_review_card .section { text-style: bold; color: #f4f9ff; margin-bottom: 0; }
-    #pro_review_scroll { height: 1fr; min-height: 3; }
-    #pro_review_bulk { height: auto; margin-bottom: 0; align-horizontal: right; }
-    #pro_review_bulk Button { width: auto; min-width: 12; height: 1; min-height: 1; margin-left: 1;
-                              border: none; padding: 0 1; background: #18364e; color: #8ae9f5; }
-    #pro_review_bulk Button:hover, #pro_review_bulk Button:focus { background: #234d6e; color: #ffffff; text-style: bold; }
-    #pro_review_custom {
-        height: 8; min-height: 4; border: round #385873; background: #0d1b2c; margin-bottom: 1;
-    }
-    #pro_review_custom > .selection-list--button,
-    #pro_review_custom > .selection-list--button-highlighted {
-        color: #0d1b2c; background: #0d1b2c;
-    }
-    #pro_review_custom > .selection-list--button-selected {
-        color: #6ef2b4; background: #12382c; text-style: bold;
-    }
-    #pro_review_custom > .selection-list--button-selected-highlighted {
-        color: #a6ffcf; background: #184b3b; text-style: bold;
-    }
-    #pro_review_warning { color: #ffd37a; background: #2c2112; padding: 0 1; margin: 0; height: auto; }
-    #pro_review_rows { height: auto; color: #c8daeb; }
-    #pro_review_count { height: 1; color: #9ecce8; text-style: bold; margin-bottom: 0; }
-    #pro_review_footer { height: auto; color: #b9cde0; margin-top: 0; }
+    #pro_review_card { width: 94; max-width: 96%; height: 94%; padding: 0 1;
+                       background: #142236; border: round #4c7da4; }
+    #pro_review_scroll { height: 1fr; }
+    #pro_review_warning { color: #ffd37a; height: auto; }
     #pro_review_actions { height: 3; }
-    #pro_review_actions Button { width: 1fr; }
+    #pro_review_actions Button { width: 1fr; min-width: 0; }
     """
 
-    def __init__(self, trials: list[dict], *, partial: bool = False) -> None:
+    def __init__(self, report: str, profile: str, *, include_home: bool = True) -> None:
         super().__init__()
-        self.trials = trials
-        self.partial = partial
-        labels = adaptive_plan_labels([
-            (display_plan_name(item["product"]), item["label"], item["product"],
-             item.get("base_plan_id", ""), item.get("offer", ""))
-            for item in trials
-        ])
-        # Filtering returns the original rows, so labels remain stable across modes.
-        self._plan_labels = dict(zip(map(id, trials), labels))
-
-    def _choice_label(self, item: dict) -> str:
-        suffix = " · Active in Play" if item.get("active") else ""
-        return f"{self._plan_labels[id(item)]} · {item['label']}{suffix}"
-
-    def _offer_table(self, rows: list[dict]) -> Text:
-        if not rows:
-            return Text("No offers selected.", style="#ffb3b3")
-        app_width = self.app.size.width if self.is_mounted and self.app.size.width else 96
-        card_width = min(96, max(54, int(app_width * 0.98)))
-        avail = max(48, card_width - 6)
-        table = Table(
-            box=box.ROUNDED, expand=True, padding=(0, 1),
-            border_style="#385873", header_style="bold #8edff1",
-        )
-        table.add_column("#", justify="right", style="#7ea4c4", no_wrap=True)
-        table.add_column("Period", style="#e6f1fa", no_wrap=True)
-        table.add_column("Plan", style="#ffffff", overflow="fold")
-        table.add_column("Note", no_wrap=True)
-        for idx, item in enumerate(rows, 1):
-            if item.get("active"):
-                note = Text("Active", style="bold #ffd479")
-            elif item["product"] == PRO_15_MONTH_PRODUCT:
-                note = Text("15m warn", style="bold #ffd479")
-            else:
-                note = Text("$0 trial", style="#7ef0b8")
-            cells: list[object] = [
-                str(idx),
-                str(item.get("label") or "unknown"),
-                self._plan_labels[id(item)],
-            ]
-            cells.append(note)
-            table.add_row(*cells)
-        buf = io.StringIO()
-        console = Console(
-            file=buf, width=avail, height=25, legacy_windows=False,
-            force_terminal=True, color_system="truecolor",
-        )
-        console.print(table)
-        return Text.from_ansi(buf.getvalue().rstrip("\r\n"))
+        self.report, self.profile = report, profile
+        self.include_home = include_home
 
     def compose(self) -> ComposeResult:
         with Vertical(id="pro_review_card"):
-            yield Static("Offer Selection", classes="section")
-            yield Select([("All Offers (Default)", "all"),
-                          ("Exclude 15-Month Offer", "exclude15"),
-                          ("Custom Selection", "custom")],
-                         value="all", allow_blank=False, id="pro_review_mode")
-            yield Static("", id="pro_review_warning")
-            yield Static("", id="pro_review_count", markup=False)
-            with VerticalScroll(id="pro_review_scroll"):
-                with Horizontal(id="pro_review_bulk"):
-                    yield Button("Select all", id="pro_review_select_all")
-                    yield Button("Clear", id="pro_review_clear")
-                yield SelectionList(*[(self._choice_label(item), i, not bool(item.get("active")))
-                                      for i, item in enumerate(self.trials)],
-                                    id="pro_review_custom")
-                yield Static("", id="pro_review_rows", markup=False)
-            yield Static("Continue requests an Android checkout; eligibility and launch are not guaranteed.", id="pro_review_footer")
+            title = "Pro + YouTube + Home" if self.include_home else "Pro + YouTube"
+            yield Static(f"{title} · {self.profile}", markup=False)
+            with VerticalScroll(id="pro_review_scroll", can_focus=True):
+                yield Static(self.report, id="pro_review_rows", markup=False)
+            charge = "YouTube and Home" if self.include_home else "YouTube"
+            yield Static(f"{charge} may be charged today. Continue requests one Google Play checkout. "
+                         "Check the items, amount due and renewal dates before you tap Subscribe.",
+                         id="pro_review_warning")
             with Horizontal(id="pro_review_actions"):
                 yield Button("Cancel", id="pro_review_cancel")
-                yield Button("Continue", id="pro_review_continue", variant="primary")
-
-    def on_mount(self) -> None:
-        self._refresh_review()
-
-    def on_resize(self) -> None:
-        if self.is_mounted:
-            self._refresh_review()
-
-    @on(Select.Changed, "#pro_review_mode")
-    def review_mode_changed(self) -> None:
-        self._refresh_review()
-
-    @on(SelectionList.SelectedChanged, "#pro_review_custom")
-    def review_selection_changed(self) -> None:
-        self._refresh_review()
-
-    @on(Button.Pressed, "#pro_review_select_all")
-    def select_all_pressed(self) -> None:
-        self.query_one("#pro_review_custom", SelectionList).select_all()
-        self._refresh_review()
-
-    @on(Button.Pressed, "#pro_review_clear")
-    def clear_pressed(self) -> None:
-        self.query_one("#pro_review_custom", SelectionList).deselect_all()
-        self._refresh_review()
-
-    def _refresh_review(self) -> None:
-        mode = self.query_one("#pro_review_mode", Select).value
-        choices = self.query_one("#pro_review_custom", SelectionList)
-        is_custom = mode == "custom"
-        choices.display = is_custom
-        self.query_one("#pro_review_bulk").display = is_custom
-        rows = filter_pro_offer_review(self.trials, mode, choices.selected)
-        active_skipped = sum(1 for item in self.trials if item.get("active"))
-        if is_custom:
-            count_text = f"{len(rows)} observed offer(s) shown. ({len(rows)} of {len(self.trials)} selected)"
-        else:
-            count_text = f"{len(rows)} observed offer(s) shown."
-            if active_skipped:
-                count_text += f" ({active_skipped} active in Play skipped)"
-        self.query_one("#pro_review_count", Static).update(count_text)
-        self.query_one("#pro_review_continue", Button).disabled = not rows
-        self.query_one("#pro_review_rows", Static).update(self._offer_table(rows))
-        warning = ("Community reports possible Antigravity limits for the 15-month trial; "
-                   "not confirmed by Google. " if any(item["product"] == PRO_15_MONTH_PRODUCT for item in rows) else "")
-        active_note = ("Active in Play offer(s) skipped by default; use Custom Selection to review. "
-                       if active_skipped and not is_custom else "")
-        self.query_one("#pro_review_warning", Static).update(
-            ("Partial scan. All Offers includes only offers observed in this scan. " if self.partial else "")
-            + active_note + warning + "Antigravity compatibility is not guaranteed.")
+                yield Button("Continue", id="pro_review_continue", variant="warning")
 
     @on(Button.Pressed, "#pro_review_continue")
     def continue_review(self) -> None:
-        if self.query_one("#pro_review_continue", Button).disabled:
-            return
-        mode = self.query_one("#pro_review_mode", Select).value
-        choices = self.query_one("#pro_review_custom", SelectionList)
-        rows = filter_pro_offer_review(self.trials, mode, choices.selected)
-        products = [item["product"] for item in rows]
-        self.dismiss(products if products else None)
+        if not self.query_one("#pro_review_continue", Button).disabled:
+            self.query_one("#pro_review_continue", Button).disabled = True
+            self.dismiss(True)
 
     @on(Button.Pressed, "#pro_review_cancel")
-    def cancel_pressed(self) -> None:
-        self.action_cancel_review()
-
     def action_cancel_review(self) -> None:
-        self.dismiss(None)
+        self.dismiss(False)
 
 
 class SetupNotice(ModalScreen[None]):
@@ -1271,7 +1133,7 @@ class GoogleAITUI(App[None]):
                             yield Static("Ultra Steps 1–3 can open checkout and require confirmation.", id="read_only")
                     with Vertical(id="pro_group", classes="group_panel"):
                         with Horizontal(id="pro_controls"):
-                            yield Static("Scan and review Pro offers", id="stack_pro_label")
+                            yield Static("Pro + YouTube + Home", id="stack_pro_label")
                             yield Button("Run this step", id="stack_pro_step", variant="primary")
                             yield Button("Stop scan", id="pro_scan_stop", variant="warning")
                         yield Static("Pro · Ready", id="stage_pro")
@@ -2215,7 +2077,7 @@ class GoogleAITUI(App[None]):
         return previous_step, tuple(zip(controls, previous))
 
     # -- Pro offer review ---------------------------------------------------
-    # The dashboard only scans and displays metadata; subscriptions use Google One.
+    # Opening checkout requires a separate review of the exact selected items.
 
     def _set_pro_state(self, state: str) -> None:
         self.query_one("#stage_pro", Static).update(f"Pro · {state}")
@@ -2246,7 +2108,7 @@ class GoogleAITUI(App[None]):
                 self._read_pro_stack_profile()
                 return
         previous_step, controls = self._lock_pro_controls(
-            "Scan Pro trials", "Reading zero-price Pro offers. No checkout is opened…", scanning=True)
+            "Scan Pro bundle", "Checking the Pro trial and both paid monthly add-ons…", scanning=True)
         self._begin_scan("Pro")
         self.run_pro_stack(serial, account, None, previous_step, controls)
 
@@ -2312,10 +2174,10 @@ class GoogleAITUI(App[None]):
         issue = cli_issue_outcome(lines, 1)
         return issue is not None and issue.code in cls._PRO_PRELAUNCH_ISSUES
 
-    def _run_pro_stack_process(self, serial: str, account: str, approved: list[str] | None = None) -> tuple[bool, str]:
-        command = [sys.executable, str(self.repo.resolve() / "pro_trial_stack.py"),
+    def _run_pro_stack_process(self, serial: str, account: str, approved: str | None = None) -> tuple[bool, str]:
+        command = [sys.executable, str(self.repo.resolve() / "pro_bundle_checkout.py"),
                    "--serial", serial, "--account", account]
-        command += ["--launch", "--approved", ",".join(approved)] if approved else ["--scan"]
+        command += ["--launch", "--approved", approved] if approved else ["--scan"]
         scanning = not approved
         try:
             result = run_child(
@@ -2347,7 +2209,7 @@ class GoogleAITUI(App[None]):
         return result.returncode == 0, output
 
     @work(thread=True, exclusive=True, group="pro-trial-stack")
-    def run_pro_stack(self, serial: str, account: str, approved: list[str] | None,
+    def run_pro_stack(self, serial: str, account: str, approved: str | None,
                       previous_step: int | None, controls: tuple) -> None:
         ok, output = self._run_pro_stack_process(serial, account, approved)
         handler = self.pro_stack_launched if approved else self.pro_stack_scanned
@@ -2355,11 +2217,11 @@ class GoogleAITUI(App[None]):
 
     def _pro_stack_failure(self, output: str, *, launching: bool = False) -> str:
         if output == "TIMEOUT":
-            return ("Pro trial stacking timed out. "
+            return ("Pro bundle timed out. "
                     + ("The checkout result is UNKNOWN: check Android and Google Play before retrying."
                        if launching else "Check Google One and retry. No checkout was started."))
         if output == "START_FAILED":
-            return "Could not start Pro trial stacking. Check the toolkit environment. No checkout started."
+            return "Could not start Pro bundle. Check the toolkit environment. No checkout started."
         lines = output.splitlines()
         if PRO_STACK_CHANGED_MARKER in lines:
             return ("The observed offers changed since you reviewed them. No checkout was opened. "
@@ -2369,7 +2231,7 @@ class GoogleAITUI(App[None]):
             return f"{issue.title}. {issue.instruction}"
         detail = next((line for line in reversed(lines) if line.startswith("[X] ")), "")
         text = detail[4:] if detail else "Check Google One, ADB and Frida."
-        return (f"Pro trial stacking stopped: {text} "
+        return (f"Pro bundle stopped: {text} "
                 + ("Check Google Play before retrying." if launching else "No checkout started."))
 
     def _end_pro_action(self, previous_step: int | None, controls: tuple) -> bool:
@@ -2392,7 +2254,10 @@ class GoogleAITUI(App[None]):
 
     def pro_stack_scanned(self, ok: bool, output: str, serial: str, account: str,
                           previous_step: int | None, controls: tuple) -> None:
-        trials = parse_pro_stack_scan(output) if ok else None
+        try:
+            trials = parse_review(output) if ok else None
+        except (ValueError, TypeError, KeyError, AttributeError):
+            trials = None
         stopped = self._finish_scan()
         if not self._end_pro_action(previous_step, controls):
             return
@@ -2407,34 +2272,33 @@ class GoogleAITUI(App[None]):
             if issue and issue.code == "billing_installer_mismatch":
                 self.push_screen(SetupNotice(issue.title, issue.instruction))
             return
-        if not trials:
-            self._set_pro_state("Completed")
-            self._set_status("Pro · No offers observed")
-            self._set_message("No zero-price first phases were observed. Eligibility remains unknown.")
+        available, report = format_preview({"status": "observed", "items": trials}, checkout_review=True)
+        if not available:
+            self._set_pro_state("Failed")
+            self._set_message("Incomplete pricing. Scan again before requesting checkout.")
             return
         self._set_pro_state("Review")
-        summary = f"Pro · {len(trials)} offer(s) observed"
-        partial = pro_scan_is_partial(output)
-        if partial:
-            summary += " · Some products could not be fetched"
-        self._set_status(summary)
-        self._set_message("Review the offers. Continue requests an Android checkout; the result is not guaranteed.")
+        include_home = len(trials) == 3
+        self._set_status("Pro · Review Pro + YouTube" + (" + Home" if include_home else ""))
+        self._set_message("Google Play determines the final amount and eligibility.")
+        digest = bundle_approval(trials, serial, account)
 
-        def finished(products: list[str] | None) -> None:
-            self._pro_review_finished(products, serial, account)
-
-        self.push_screen(ProOfferReview(trials, partial=partial), finished)
-
-    def _pro_review_finished(self, products: list[str] | None, serial: str, account: str) -> None:
-        if not products or self._exit_after_step:
-            if not self.busy:
+        def finished(confirmed: bool | None) -> None:
+            if self.busy or self._exit_after_step or self._diagnosing or self._accounts_loading:
+                return
+            if confirmed is not True:
                 self._set_pro_state("Ready")
                 self._set_status("Pro · Review cancelled")
                 self._set_message("No checkout opened. Confirm eligibility in Google One.")
-            return
+                return
+            self._launch_pro_bundle(digest, serial, account)
+
+        self.push_screen(ProOfferReview(report, mask_email(account), include_home=include_home), finished)
+
+    def _launch_pro_bundle(self, digest: str, serial: str, account: str) -> None:
         previous_step, controls = self._lock_pro_controls(
             "Launch Pro checkout", "Opening Google Play checkout (cannot stop mid-launch; Q Quit waits).")
-        self.run_pro_stack(serial, account, products, previous_step, controls)
+        self.run_pro_stack(serial, account, digest, previous_step, controls)
 
     def pro_stack_launched(self, ok: bool, output: str, serial: str, account: str,
                            previous_step: int | None, controls: tuple) -> None:
@@ -3145,6 +3009,8 @@ class GoogleAITUI(App[None]):
 
     @on(Button.Pressed, "#footer_run")
     def action_run_selected(self) -> None:
+        if isinstance(self.screen, ModalScreen):
+            return
         if self.query_one("#settings_group").display:
             self.quickstart_pressed()
         elif self.query_one("#welcome_panel").display and not self.advanced_visible:

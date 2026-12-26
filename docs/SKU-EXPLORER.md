@@ -20,7 +20,8 @@ Configured Google Play product IDs (SKUs) live in one file: [`assets/catalog/sku
 
 | Goal | Edit in `sku_catalog.json` |
 | --- | --- |
-| Offer a new Pro trial product in the **Pro** tab (scan, then approved checkout) | Append the ID to `pro_trials.products` (maximum 30). |
+| Add a Pro trial to diagnostics | Append the ID to `pro_trials.products` (maximum 30). |
+| Set the **Pro** bundle | Set `pro_bundle.pro`, `pro_bundle.offer`, `pro_bundle.home` and `pro_bundle.youtube`. The Pro product must also appear in `pro_trials.products`. |
 | Default reference product for read-only diagnostics | `pro_trials.reference_product` (must also appear in `pro_trials.products`). |
 | Plan A products change | Change `plan_a.base`, `plan_a.gmail_addon` or `plan_a.ultra`. |
 | Mark a different product with the 15-month Antigravity warning | Change `display.pro_15_month_product`. |
@@ -28,12 +29,12 @@ Configured Google Play product IDs (SKUs) live in one file: [`assets/catalog/sku
 Rules enforced by `sku_catalog.py` (an invalid catalog stops every tool before any query or checkout):
 
 - Product IDs must start with `g1.`, followed by 3–128 characters (6–131 characters total). The first suffix character must be a lowercase ASCII letter or digit; subsequent characters may be lowercase ASCII letters, digits, `.`, `_` or `-`.
-- Offer IDs must contain 1–128 ASCII letters (upper or lowercase), digits, `.`, `_` or `-`. Duplicate product IDs within a product list are rejected.
+- The Pro bundle offer ID must contain 1–63 lowercase ASCII letters, digits or hyphens. Duplicate product IDs within a product list are rejected.
 The same product-ID pattern from `sku_check_core.py` is used by catalog loading, Pro scan parsing and approved-launch validation.
 
 The private purchase-token database reader has been deleted. Legacy checkout entrypoints reject paid commands before ADB or billing begins. The retired `pro_checkout` section and legacy checkout functions have been removed. Historical query lists remain only for read-only metadata.
 
-> **Billing safety:** a product in `pro_trials` is scanned read-only by `pro_trials.py`, and the dashboard **Pro** tab (`pro_trial_stack.py --launch`) can open ONE Google Play checkout containing the zero-priced offers you approve. That checkout can lead to real charges after the free phase. The toolkit re-queries before launching, refuses products that are not in the catalog or no longer show a zero-priced first phase, verifies the selected device and Play account, and never taps Subscribe. You must review and confirm in Google Play yourself. Adding a product never creates a new numbered Step. The maintained Ultra flow continues to require separate approval and current account/device verification. None of this proves eligibility or a free subscription.
+> **Billing safety:** The **Pro** tab checks one 18-month trial and paid YouTube and Home add-ons. If Home is absent, Pro and YouTube require their own two-item approval. Adding a diagnostic SKU does not add it to checkout. **Continue** requests a single checkout only after a fresh query matches the reviewed items on the same device and account. The add-ons may be charged immediately. Review and confirm manually in Google Play. The toolkit never taps Subscribe. The Ultra flow retains its separate approvals. Neither scan verifies eligibility or activation.
 
 After editing, run `python -m unittest tests.test_sku_catalog -v` (or the full test suite) before opening a Draft PR targeting `dev`.
 

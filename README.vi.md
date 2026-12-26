@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Tiếng Việt
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Bahasa Indonesia](README.id.md) · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -157,22 +157,24 @@ Trên Windows, khi chạy **Check Device & Offers**, công cụ tìm ADB và th�
 
 ### Chọn gói — Ultra hay Pro
 
-Giao diện có ba tab **Settings**, **Ultra** và **Pro**. Mặc định, **Ultra** dùng luồng gộp một lần (one-shot) qua menu thả xuống (`Google AI Ultra · 30 TB` hoặc `Google AI Ultra · 20 TB`) và nút **Run this step**, còn **Legacy steps  +** mở rộng quy trình 3 bước Plan A có kiểm soát ([hướng dẫn gói gộp Ultra một lần](docs/ultra-bundle-checkout.md)). Tab **Pro** (**Scan and review Pro offers**) quét các ưu đãi dùng thử Pro giá $0 và hiển thị bộ lọc lựa chọn; Continue yêu cầu mở trang thanh toán trên Android, không bảo đảm thành công.
+Giao diện có ba tab **Settings**, **Ultra** và **Pro**. Mặc định, **Ultra** dùng luồng gộp một lần (one-shot) qua menu thả xuống (`Google AI Ultra · 30 TB` hoặc `Google AI Ultra · 20 TB`) và nút **Run this step**, còn **Legacy steps  +** mở rộng quy trình 3 bước Plan A có kiểm soát ([hướng dẫn gói gộp Ultra một lần](docs/ultra-bundle-checkout.md)).
+
+Trong tab **Pro**, chọn **Run this step** để so sánh giá mà không mở màn hình thanh toán. Kiểm tra ưu đãi dùng thử Pro 18 tháng và YouTube Premium Individual. Nếu Google Play không trả về sản phẩm Home, bạn có thể duyệt riêng **Pro + YouTube**. Nếu có Home, màn hình duyệt sẽ liệt kê cả ba gói. Công cụ chưa xác minh hạng Advanced hay điều kiện hưởng ưu đãi. **Continue** kiểm tra lại các mục đã duyệt và yêu cầu mở một màn hình thanh toán Google Play. Dịch vụ bổ sung có thể bị tính phí ngay hôm nay. Kiểm tra tài khoản, tổng tiền và ngày gia hạn trước khi tự nhấn **Subscribe**.
 
 Trong **Legacy steps  +** (Initial → Add Ultra → Strip base), nút **Run this step** chạy bước đã chọn. Nếu khởi động giao diện ở chế độ hướng dẫn, chính nút đó mang tên **Start sequence**. Mỗi bước trả phí tiếp theo vẫn cần xác nhận riêng.
 
 > [!WARNING]
 > **Cảnh báo tương thích Antigravity:** Cộng đồng báo cáo trial Pro 15 tháng (`g1.2tb.ai.15months_eft`) có thể bị giới hạn quyền truy cập mô hình nâng cao của Antigravity. Google chưa xác nhận giới hạn riêng cho SKU này. Các trial khác cũng không được bảo đảm tương thích; hãy kiểm tra quyền lợi qua dịch vụ chính thức của Google.
 
-Ở tab **Ultra** (luồng gộp mặc định), chọn `Google AI Ultra · 30 TB` hoặc `Google AI Ultra · 20 TB` rồi nhấn **Run this step** để xác minh tài khoản Google Play đang hoạt động và truy vấn 17 ưu đãi dùng thử Pro cùng SKU Ultra đã chọn (loại bỏ các gói 15 và 18 tháng). Các gói dùng thử có kỳ đầu tiên `$0` được sắp xếp từ ngắn nhất đến dài nhất và đặt gói Ultra trả phí hằng tháng ở cuối, sau đó hiện hộp thoại xem lại trước khi **Continue** mở một phiên thanh toán Google Play (**Opening...**). Trong **Pro**, chọn **Run this step** cạnh **Scan and review Pro offers**, sau đó chọn **All Offers** (mặc định), **Exclude 15-Month Offer** hoặc **Custom Selection**. Bộ lọc thay đổi danh sách xem xét. Hành vi lựa chọn đã được kiểm tra bằng test offline, chưa kiểm thử thanh toán trên Android thực tế. Ưu đãi hiển thị không chứng minh đủ điều kiện. Chọn **Continue** để kiểm tra và đăng ký ưu đãi đủ điều kiện qua Google.
+Ở tab **Ultra** (luồng gộp mặc định), chọn `Google AI Ultra · 30 TB` hoặc `Google AI Ultra · 20 TB` rồi nhấn **Run this step** để xác minh tài khoản Google Play đang hoạt động và truy vấn 17 ưu đãi dùng thử Pro cùng SKU Ultra đã chọn (loại bỏ các gói 15 và 18 tháng). Các gói dùng thử có kỳ đầu tiên `$0` được sắp xếp từ ngắn nhất đến dài nhất và đặt gói Ultra trả phí hằng tháng ở cuối, sau đó hiện hộp thoại xem lại trước khi **Continue** mở một phiên thanh toán Google Play (**Opening...**).
 
-Trạng thái chuyển từ **Ready** sang **Scanning**, rồi **Review**. Continue yêu cầu mở thanh toán trên Android; không bảo đảm mở thành công. Quét hoặc mở thanh toán thất bại hiển thị **Failed**; quét Pro thành công nhưng không có ưu đãi hiển thị **Completed**. Nhấn Cancel hoặc Esc để hủy và trở về **Ready** mà không bắt đầu thanh toán. Continue bị vô hiệu hóa khi không chọn ưu đãi nào. Completed nghĩa là quét Pro thành công nhưng không có ưu đãi hoặc hệ thống báo đã mở trang thanh toán. Cả hai không xác nhận đăng ký đã kích hoạt. Nếu chưa rõ kết quả, hãy kiểm tra Google Play trước khi thử lại.
+Chọn Cancel hoặc nhấn Esc để đóng màn hình xem lại. Mở màn hình thanh toán chưa xác nhận gói đã kích hoạt.
 
 | | **Ultra** | **Pro** |
 |---|---|---|
 | Số tiền cần có | Google Play hiển thị giá Ultra hằng tháng theo khu vực và số tiền phải trả hôm nay. Không bảo đảm hoàn tiền. | Google quyết định giá và yêu cầu xác minh thẻ; kiểm tra trang thanh toán chính thức |
-| Trước khi thanh toán | Hộp thoại duyệt riêng (hiển thị các mục, giá và cảnh báo) cho mỗi lần thanh toán | Hiển thị ưu đãi với Continue và Cancel; Google One và Google Pay trên Android có thể bị đóng |
-| Xác nhận cuối | Bạn xác nhận trong Google Play | Continue yêu cầu mở trang thanh toán trên Android; kiểm tra điều khoản thực tế trước khi xác nhận. Công cụ không tự xác nhận đăng ký |
+| Trước khi thanh toán | Hộp thoại duyệt riêng (hiển thị các mục, giá và cảnh báo) cho mỗi lần thanh toán | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Xác nhận cuối | Bạn xác nhận trong Google Play | **Continue** kiểm tra lại các mục đã duyệt và yêu cầu mở một màn hình thanh toán Google Play. Dịch vụ bổ sung có thể bị tính phí ngay hôm nay. Kiểm tra tài khoản, tổng tiền và ngày gia hạn trước khi tự nhấn **Subscribe**. |
 | Tài khoản | Đọc tài khoản Play đang hoạt động; Plan A Step 3–4 cần giao dịch khớp trước đó | Google quyết định điều kiện ưu đãi |
 | Gia hạn | Theo Google Play | Kiểm tra điều khoản trên Google One / Google Play |
 | Kết quả | Kiểm tra trong Google Play | Kiểm tra trong Google One hoặc mục đăng ký Google Play; không đảm bảo đủ điều kiện |

@@ -1,6 +1,6 @@
 # ePlus AI Toolkit — Bahasa Indonesia
 
-<!-- Source README.md git-blob: e94cf64bef5f9b8321e85b731b4cca0c4eaa4ab2 -->
+<!-- Source README.md git-blob: 2e12a879468fce363debb5f62ee11ac9abc0f81b -->
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Bahasa Indonesia** · [Filipino](README.fil.md) · [Русский](README.ru.md)
 
@@ -132,22 +132,24 @@ Android 16 dan lebih baru diblokir sebelum persiapan karena Frida 16.5.9 belum m
 
 ## 3. Pilih paket — Ultra atau Pro
 
-Dasbor memiliki tiga tab: **Settings**, **Ultra**, dan **Pro**. Secara bawaan, **Ultra** menyediakan pemindaian dan checkout paket satu kali lewat dropdown (`Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB`) dan **Run this step**, sementara **Legacy steps  +** membuka alur tiga langkah Plan A yang terlindungi ([panduan paket Ultra satu kali](docs/ultra-bundle-checkout.md)). **Pro** (Google AI Pro, **Scan and review Pro offers**) memindai penawaran uji coba Pro `$0` dan menampilkan kontrol pilihan; Continue meminta halaman pembayaran Android tanpa menjamin keberhasilan.
+Dasbor memiliki tiga tab: **Settings**, **Ultra**, dan **Pro**. Secara bawaan, **Ultra** menyediakan pemindaian dan checkout paket satu kali lewat dropdown (`Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB`) dan **Run this step**, sementara **Legacy steps  +** membuka alur tiga langkah Plan A yang terlindungi ([panduan paket Ultra satu kali](docs/ultra-bundle-checkout.md)).
+
+Di tab **Pro**, pilih **Run this step** untuk membandingkan harga tanpa membuka halaman pembayaran. Periksa uji coba Pro 18 bulan dan YouTube Premium Individual. Jika Google Play tidak menampilkan Home, Anda dapat menyetujui **Pro + YouTube** saja. Jika tersedia, Home disertakan dalam rincian. Paket Advanced dan kelayakan Anda belum terverifikasi. **Continue** memeriksa kembali pilihan Anda dan meminta satu halaman pembayaran Google Play. Layanan tambahan dapat ditagih hari ini. Periksa akun, total dan tanggal perpanjangan sebelum menekan **Subscribe**.
 
 Di **Legacy steps  +**, tombol **Run this step** menjalankan langkah yang dipilih. Jika dasbor dibuka dalam mode terpandu, tombol yang sama bertuliskan **Start sequence**. Setiap langkah berbayar berikutnya memerlukan persetujuan tersendiri.
 
 > [!WARNING]
 > Laporan komunitas mengaitkan penawaran Pro 15 bulan (`g1.2tb.ai.15months_eft`) dengan pembatasan model Antigravity lanjutan. Google belum mengonfirmasi pembatasan per SKU. Penawaran lain pun tidak menjamin Antigravity; verifikasi manfaat melalui layanan resmi.
 
-Di **Ultra** (alur satu kali bawaan), pilih `Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB` lalu klik **Run this step** untuk memverifikasi akun Google Play aktif dan menanyakan 17 kandidat uji coba Pro ditambah SKU Ultra terpilih (mengecualikan uji coba 15 dan 18 bulan). Uji coba fase pertama `$0` diurutkan dari durasi terpendek dengan penawaran Ultra bulanan berbayar di akhir sebelum dialog tinjauan; setelah **Continue**, tombol berubah menjadi **Opening...** saat membuka satu checkout Google Play. Pada Pro, pilih **Run this step** di samping **Scan and review Pro offers** untuk memindai. Pilih **All Offers** (bawaan), **Exclude 15-Month Offer**, atau **Custom Selection**. Filter hanya mengubah pilihan untuk ditinjau. Pemilihan diuji secara offline, bukan pembayaran Android nyata. Penawaran yang ditampilkan bukan bukti kelayakan. Continue meminta pembayaran untuk penawaran yang sesuai.
+Di **Ultra** (alur satu kali bawaan), pilih `Google AI Ultra · 30 TB` atau `Google AI Ultra · 20 TB` lalu klik **Run this step** untuk memverifikasi akun Google Play aktif dan menanyakan 17 kandidat uji coba Pro ditambah SKU Ultra terpilih (mengecualikan uji coba 15 dan 18 bulan). Uji coba fase pertama `$0` diurutkan dari durasi terpendek dengan penawaran Ultra bulanan berbayar di akhir sebelum dialog tinjauan; setelah **Continue**, tombol berubah menjadi **Opening...** saat membuka satu checkout Google Play.
 
-Status Ready → Scanning → Review. Continue meminta pembukaan pembayaran; pembukaan mungkin gagal. Failed berarti pemindaian/pembukaan gagal. Pemindaian Pro sukses tanpa hasil menampilkan Completed. Cancel atau Esc kembali ke Ready tanpa pembayaran. Jika tidak ada baris terpilih, Continue tidak aktif. Completed tidak membuktikan aktivasi; bila hasil tidak diketahui, periksa Google Play sebelum mencoba lagi.
+Pilih Cancel atau tekan Esc untuk keluar dari pratinjau. Terbukanya halaman pembayaran tidak membuktikan aktivasi.
 
 | | Ultra | Pro |
 | --- | --- | --- |
 | Biaya | Google Play menampilkan harga bulanan Ultra setempat dan jumlah yang ditagih hari ini. Pengembalian dana tidak dijamin. | Harga dan verifikasi kartu ditentukan Google |
-| Sebelum pembayaran | Dialog persetujuan terpisah (item, harga, peringatan) tiap pembayaran | Continue/Cancel; Google One dan Google Pay dapat tertutup di Android |
-| Konfirmasi | Manual di Google Play | Tinjau syarat resmi; toolkit tidak otomatis mengonfirmasi |
+| Sebelum pembayaran | Dialog persetujuan terpisah (item, harga, peringatan) tiap pembayaran | Google AI Pro + YouTube Premium Individual (+ Google Home) |
+| Konfirmasi | Manual di Google Play | **Continue** memeriksa kembali pilihan Anda dan meminta satu halaman pembayaran Google Play. Layanan tambahan dapat ditagih hari ini. Periksa akun, total dan tanggal perpanjangan sebelum menekan **Subscribe**. |
 | Akun | Membaca akun Play aktif; langkah 3–4 Plan A butuh pembelian sebelumnya yang sesuai | Google menentukan kelayakan |
 | Perpanjangan / hasil | Periksa di Google Play | Periksa di Google One atau Google Play |
 
@@ -160,7 +162,7 @@ Kedua tab tidak menjamin kelayakan, langganan gratis atau pengembalian dana. Alu
 1. Buka **Settings** dan pilih **Check Device & Offers** (langkah 1, daftar penawaran, bukan permintaan pembayaran).
 2. Pantau **Live Status** untuk langkah, waktu berlalu, aktivitas dan hasil. **Debug** menampilkan keluaran. Peringatan setelah 30 detik tanpa keluaran baru bukan bukti macet.
 3. Periksa akun dan informasi penawaran pada layar Android; daftar tidak menjamin kelayakan atau keberhasilan.
-4. Buka **Ultra** (dropdown `30 TB` / `20 TB` satu kali atau **Legacy steps  +**) atau **Pro** (**Scan and review Pro offers**); keduanya menggunakan **Run this step**.
+4. Buka **Ultra** (dropdown `30 TB` / `20 TB` satu kali atau **Legacy steps  +**) atau **Pro** (**Pro + YouTube + Home**); keduanya menggunakan **Run this step**.
 
 Pemeriksaan menjalankan satu kueri hanya-baca untuk `g1.30gb`, `g1.workspace_addon` dan `g1.ai.pro`; daftar berisi paket bulanan berbayar fase tunggal yang dikembalikan Google Play. Gulir untuk melihat. Stop check atau Exit meminta pembatalan; daftar tidak mengizinkan pembayaran. [Pemeriksaan SKU](docs/SKU-EXPLORER.md).
 

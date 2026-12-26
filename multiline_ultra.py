@@ -286,6 +286,7 @@ function queryProducts(products) {
                   micros: String(phase.getPriceAmountMicros()),
                   period: String(phase.getBillingPeriod()),
                   cycles: phase.getBillingCycleCount(),
+                  recurrence_mode: phase.getRecurrenceMode(),
                   formatted: String(phase.getFormattedPrice()),
                   currency: String(phase.getPriceCurrencyCode())
                 });
@@ -293,6 +294,8 @@ function queryProducts(products) {
               rows.push({
                 product: productId,
                 id: String(offer.getOfferId()),
+                base_plan: String(offer.getBasePlanId()),
+                is_base_plan: offer.getOfferId() === null,
                 token: String(offer.getOfferToken()),
                 title: String(pd.getTitle()),
                 phases: phases

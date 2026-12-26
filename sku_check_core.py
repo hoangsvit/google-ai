@@ -58,8 +58,8 @@ def sanitize_offers(raw: object, requested: list[str], *,
     requested = validate_skus(requested)
     if not isinstance(raw, list):
         raise ValueError("Invalid offer response")
-    offers = []
-    seen = set()
+    by_identity = {}
+    conflicts = set()
     observed_products = set(requested).intersection(returned_skus)
     products_without_offers = set(requested).intersection(no_offer_skus)
     observed_products.update(products_without_offers)
@@ -106,14 +106,17 @@ def sanitize_offers(raw: object, requested: list[str], *,
             rejected_products.add(product)
             continue
         key = (product, base_plan, offer)
-        if key in seen:
+        if key in by_identity:
+            if by_identity[key]["phases"] != phases:
+                rejected_products.add(product)
+                conflicts.add(key)
             continue
-        seen.add(key)
-        offers.append({
+        by_identity[key] = {
             "sku": product, "offer_id": offer, "base_plan_id": base_plan,
             "phases": phases,
             "eligibility_verified": False, "subscription_active_verified": False,
-        })
+        }
+    offers = [row for key, row in by_identity.items() if key not in conflicts]
     valid_products = {row["sku"] for row in offers}
     unusable = rejected_products | (observed_products - valid_products - products_without_offers)
     return {
@@ -141,6 +144,7 @@ def render_result(result: dict) -> str:
         "unusable_metadata": "Product metadata returned, but pricing could not be validated.",
         "account_unverified": "Play account not verified. Recheck Step 1.",
         "device_not_ready": "Device/Google One/Frida is not ready. Recheck Step 1.",
+        "frida_unavailable": "Frida could not attach to Google One. Check that the matching Frida server is running on the selected device.",
         "billing_unavailable": "BillingClient did not return data.",
         "timeout": "SKU scan timed out; results are not complete.",
         "cancelled": "SKU scan cancelled.",
@@ -189,8 +193,8 @@ def render_result(result: dict) -> str:
                 lines.append(f"  Phase {index}: {amount} {currency} / {period} ({recurrence})")
             except (KeyError, TypeError, ArithmeticError):
                 continue
-    if status in messages:
-        lines.append(messages[status])
+    if status != "observed":
+        lines.append(messages.get(status, messages["query_error"]))
     missing = result.get("missing_skus")
     if isinstance(missing, list):
         for sku in missing[:MAX_SKUS]:

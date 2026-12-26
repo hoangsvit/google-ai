@@ -24,7 +24,7 @@ PKG = "com.google.android.apps.subscriptions.red"
 SERIAL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,90}$")
 ALLOWED_CODES = {
     "observed", "no_offers", "not_returned", "device_not_ready",
-    "billing_unavailable", "timeout", "query_error", "cancelled", "unusable_metadata",
+    "billing_unavailable", "frida_unavailable", "timeout", "query_error", "cancelled", "unusable_metadata",
 }
 
 
@@ -152,7 +152,11 @@ def check_skus(serial: str, skus: list[str], timeout: int = 25) -> dict:
                 done.set()
 
         try:
-            session = dev.attach(pid)
+            try:
+                session = dev.attach(pid)
+            except Exception:
+                # Native error messages can contain device identifiers.
+                return fail("frida_unavailable")
             script = session.create_script(source)
             script.on("message", receive)
             script.load()
